@@ -20,6 +20,7 @@ from agent_studio.growth.scenario_registry import ScenarioRegistry
 from content_studio.builders.social_builder import build_social_draft
 from content_studio.content_context import load_content_config
 from content_studio.generators.claude_social_generator import ClaudeDraftResponseError, claude_social_generator
+from content_studio.generators.voice_corpus import rotating_voice_exemplars
 from content_studio.schemas.content_request import ContentRequest
 from growth_engine.application.dto import DraftPackage, DraftRequest
 from growth_engine.application.errors import DraftAfterProviderError, DraftBeforeProviderError
@@ -47,6 +48,14 @@ TextGenerator = Callable[[ContentRequest, Any, dict[str, Any]], dict[str, Any]]
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[4]
 _LANE_ALIASES = {"saturday_trend": "saturday", "trend": "saturday"}
 _LOG = logging.getLogger(__name__)
+_LANGUAGE_RULES = {
+    "vi": (
+        "Write the whole post in natural Vietnamese with full accents, as a Hanoi local would say it, "
+        "never as a translation and with no English sentence or parallel English version. "
+        "Vary sentence length, prefer one concrete observation over a list of room features, "
+        "and avoid the patterns 'không chỉ… mà còn', 'không phải… mà là' and em dashes."
+    ),
+}
 
 
 class LegacyGeneratorAdapter:
@@ -120,10 +129,10 @@ class LegacyGeneratorAdapter:
 
         tone_config = content_config.get("tone_of_voice", {}).get("tone", {})
         prompt_rules = load_prompt_rules(project, repo_root=self.repo_root)
-        target_language = str(request.facts.get("target_language") or prompt_rules.get("default_target_language") or "vi")
+        target_language = str(request.facts.get("target_language") or "vi")
         audience = str(
             request.facts.get("target_audience")
-            or "Vietnamese and international travelers considering a stay near West Lake"
+            or "Vietnamese travelers considering a stay near West Lake"
         )
         pillar = str(lane.get("id") or lane_key)
         tone = str(tone_config.get("default") or prompt_rules.get("tone") or "warm, clear, trustworthy")
@@ -141,6 +150,9 @@ class LegacyGeneratorAdapter:
             dna_subject=scenario.dna_subject,
             recent_topics=self._string_list(request.facts.get("recent_topics")),
             prompt_rules=platform_rule,
+            voice_exemplars=rotating_voice_exemplars(
+                request.slot_id, corpus_root=self.repo_root / "data" / "voice_corpus" / "samples"
+            ),
         )
         brief = self._brief(request, request_for_builder)
         content_prompt = build_content_prompt(
@@ -302,8 +314,8 @@ class LegacyGeneratorAdapter:
             f"Create a Facebook post about '{content_request.topic}' for {content_request.target_audience}. "
             f"Content pillar: {content_request.content_pillar}. Tone: {content_request.tone}. "
             f"Length: medium. CTA type: {content_request.cta_type}. "
-            f"{_publish_day_rule(request.at_ms)}"
-        )
+            f"{_publish_day_rule(request.at_ms)} {_LANGUAGE_RULES.get(content_request.target_language, '')}"
+        ).strip()
 
     def _image_options(
         self,

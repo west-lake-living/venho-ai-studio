@@ -377,3 +377,11 @@ The plan snapshot and code-delta table were refreshed to include the production 
 **Reject:** the Dashboard uses `cancel` (or `revoke` for an approved post). `reject` leaves the post IN_REVIEW and its REVISE/NEW_TOPIC jobs have no consumer, so the UI does not offer them.
 **Verify:** `tests/growth_engine` 782 passed; full suite 69 failed, all in the baseline. Rehearsed over HTTP on a copy of the production DB with network blocked and QC faked: image swap 0 paid calls, caption edit 1, upload 1, cancel, and edit of an approved post (returns to IN_REVIEW).
 **Left:** image swap on 04/12 and 07/12, caption edits on 07/12 and 11/12 (Harry, after deploy); one real paid edit; API errors still show a generic message for conflicts.
+
+### GC2 — Vietnamese-only drafts, owner voice, review text never lost (2026-11-30)
+**Status:** CODED in this repo and `venho-os` (branch `fix/growth-review-keep-text`); deploy approved by Harry 30/11. Harry: no English posts; fix the two text-loss bugs.
+**Observed:** release `08b81cf8` works end to end (4 paid checks, 1,600 VND; 3 saved, 1 rejected), but no edited caption reached the server. GC2 defaulted to `bilingual`, while the legacy bridge wrote `vi` and passed the owner's voice samples.
+**Engine:** drafts default to `vi`, carry three rotating owner samples (observation/context/guide only), and forbid English parallels. Review warns when an English line remains. Weekday topic matching in `08b81cf8` never matched, because the real topic lists have no accents; it now folds accents and is tested on the real list.
+**Dashboard:** edited text survives reload and a failed check; the text box is locked while an image uploads; closing with unsaved text asks first.
+**Verify:** full suite 69 failed, all baseline; jsdom run of the sheet covering upload, failed check, reload and close.
+**Left:** deploy; Harry pastes the seven Vietnamese captions and approves again; the curated rule "no floor-to-ceiling glass wall" rejected a real room photo (5e0b129f), not changed.

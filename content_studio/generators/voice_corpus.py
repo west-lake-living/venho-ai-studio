@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import yaml
+
+# Service, story and practical notes hold guest incidents and pricing; keep them out of public drafts.
+_PUBLIC_VOICE_ANGLES = frozenset({"observation", "context", "guide"})
 
 
 def _read_sample(path: Path) -> tuple[str | None, str]:
@@ -38,3 +42,15 @@ def load_voice_exemplars(
         elif not sample_angle:
             untyped.append(body)
     return (typed + untyped)[:limit]
+
+
+def rotating_voice_exemplars(key: str, *, corpus_root: Path, limit: int = 3) -> list[str]:
+    """Pick a stable, rotating few-shot set for callers that have no angle_type."""
+    if not corpus_root.exists():
+        return []
+    samples = [_read_sample(path) for path in sorted(corpus_root.glob("*.md"))]
+    bodies = [body for angle, body in samples if body and angle in _PUBLIC_VOICE_ANGLES]
+    if not bodies:
+        return []
+    start = int.from_bytes(hashlib.sha256(key.encode("utf-8")).digest()[:8], "big") % len(bodies)
+    return [bodies[(start + offset) % len(bodies)] for offset in range(min(limit, len(bodies)))]

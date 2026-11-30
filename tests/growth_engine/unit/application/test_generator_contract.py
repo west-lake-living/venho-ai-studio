@@ -312,3 +312,22 @@ def test_brief_names_the_publish_day_in_hanoi_time():
 
     late_utc = int(datetime(2026, 12, 10, 20, tzinfo=timezone.utc).timestamp() * 1000)
     assert "Friday 11 December 2026 at 03:00 Hanoi time" in _publish_day_rule(late_utc)
+
+
+def test_drafts_are_vietnamese_only_and_carry_the_owner_voice():
+    text = FakeTextProvider()
+    adapter = LegacyGeneratorAdapter(repo_root=REPO_ROOT, generator_fn=text, image_provider=FakeImageProvider(b""))
+    try:
+        adapter.draft(_topic_request("monday", []))
+    finally:
+        adapter.close()
+    sent, prompt = text.calls[0][:2]
+    assert sent.target_language == "vi"
+    assert len(sent.voice_exemplars) == 3 and all(sent.voice_exemplars)
+    from content_studio.generators.voice_corpus import rotating_voice_exemplars
+
+    root = REPO_ROOT / "data" / "voice_corpus" / "samples"
+    usable = {body for key in range(60) for body in rotating_voice_exemplars(str(key), corpus_root=root)}
+    assert len(usable) == 7 and not any("công an" in body or "trả giá" in body for body in usable)
+    assert "Write the content in Vietnamese." in prompt.final_prompt
+    assert "no English sentence" in prompt.final_prompt
