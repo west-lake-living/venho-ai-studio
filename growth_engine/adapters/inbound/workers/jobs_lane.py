@@ -43,11 +43,13 @@ def build_jobs_tasks(handlers: Mapping[str, JobHandler]) -> tuple[PeriodicTask, 
 
     tasks = [
         PeriodicTask("ensure-slots", handlers["ensure_slots"], cron_ict="00:10"),
-        PeriodicTask("weekly-2000", handlers["weekly"], cron_ict="SUN 20:00"),
-        PeriodicTask("weekly-2200", handlers["weekly"], cron_ict="SUN 22:00"),
+        # Harry reviews upcoming posts on Monday, so nothing is drafted on Sunday.
+        PeriodicTask("weekly-0600", handlers["weekly"], cron_ict="MON 06:00"),
+        PeriodicTask("weekly-0700", handlers["weekly"], cron_ict="MON 07:00"),
     ]
     tasks.extend(
-        PeriodicTask(f"fast-{hour:02d}40", handlers["fast"], cron_ict=f"{hour:02d}:40")
+        PeriodicTask(f"fast-{day.lower()}-{hour:02d}40", handlers["fast"], cron_ict=f"{day} {hour:02d}:40")
+        for day in ("MON", "TUE", "WED", "THU", "FRI", "SAT")
         for hour in range(7, 23)
     )
     if "replacement" in handlers:
@@ -91,6 +93,7 @@ class GeneratePackageLaneFactory(LanePackageFactory):
         lane: str,
         *,
         excluded_topic_keys: tuple[str, ...],
+        attempt: int = 0,
     ) -> LanePackage:
         request = self._lane_store.draft_request(
             slot_id,
@@ -98,9 +101,10 @@ class GeneratePackageLaneFactory(LanePackageFactory):
             now_ms=0,
             recent_topics=excluded_topic_keys,
         )
-        lane_hash = hashlib.sha256(
-            canonical_json_bytes({"config_hash": self._package_spec_hash, "lane": lane})
-        ).hexdigest()
+        spec: dict[str, object] = {"config_hash": self._package_spec_hash, "lane": lane}
+        if attempt:
+            spec["attempt"] = attempt  # attempt 0 keeps the key of packages already generated
+        lane_hash = hashlib.sha256(canonical_json_bytes(spec)).hexdigest()
         result = self._use_case.execute(
             GeneratePackageCommand(
                 request=request,

@@ -8,6 +8,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from growth_engine.application.dto import EffectiveQcPolicy, FactSnapshot, QcResult, VariantView
+from growth_engine.application.media.qc_evidence import has_http_200, response_from_evidence
 from growth_engine.application.ports.content import QcEvaluator
 from growth_engine.application.ports.uow import UnitOfWork
 from growth_engine.application.review.create_revision import CreateRevision, RevisionDraft
@@ -198,11 +199,11 @@ class ReprocessP4QcEvidence:
             if not isinstance(evidence_text, str) or not evidence_text:
                 raise P4QcEvidenceInsufficient("stored filtered provider response")
             evidence = _json_array(evidence_text, "stored provider evidence")
-            response = _response_from_evidence(evidence)
+            response = response_from_evidence(evidence)
             if response is None:
                 raise P4QcEvidenceInsufficient("image observation rawResponse or parsedEvidence")
             keys = _readable_keys(response)
-            if not _has_http_200(evidence):
+            if not has_http_200(evidence):
                 raise P4QcEvidenceInsufficient("provider response_received evidence with HTTP 200")
 
             source_snapshot = _json_object(row["source_snapshot_json"], "content source snapshot")
@@ -417,35 +418,6 @@ class ReprocessP4QcEvidence:
             "SELECT 1 FROM audit_events WHERE aggregate_type='job' AND aggregate_id=? AND action=? LIMIT 1",
             (job_id, _REPROCESS_ACTION),
         ).fetchone() is not None
-
-
-def _response_from_evidence(events: list[Any]) -> object | None:
-    parsed: list[object] = []
-    raw: list[object] = []
-    for item in events:
-        if not isinstance(item, dict) or item.get("source") != "validator":
-            continue
-        event = item.get("event")
-        if not isinstance(event, dict):
-            continue
-        parsed_evidence = event.get("parsedEvidence")
-        if isinstance(parsed_evidence, dict):
-            parsed.append(parsed_evidence)
-        response = event.get("rawResponse")
-        if isinstance(response, (dict, str)):
-            raw.append(response)
-    return parsed[-1] if parsed else (raw[0] if raw else None)
-
-
-def _has_http_200(events: list[Any]) -> bool:
-    return any(
-        isinstance(item, dict)
-        and item.get("source") == "provider"
-        and isinstance(item.get("event"), dict)
-        and item["event"].get("event") == "response_received"
-        and item["event"].get("http_status") == 200
-        for item in events
-    )
 
 
 def _readable_keys(response: object) -> list[str]:

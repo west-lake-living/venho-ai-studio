@@ -127,6 +127,8 @@ def test_operator_wrapper_blocks_without_controlling_tty(tmp_path: Path) -> None
     ("resolve-p4-qc-unknown", "RESOLVE", "RESOLVE", 0),
     ("resolve-generation-unknown", "RESOLVE", "RESOLVE", 0),
     ("reprocess-generation-evidence", "REPROCESS", "REPROCESS", 0),
+    ("requeue-assembly", "REQUEUE", "REQUEUE", 0),
+    ("requeue-assembly", "REQUEUE", "REPROCESS", 2),
 ])
 def test_operator_wrapper_confirms_only_fresh_tty_input(
     tmp_path: Path, command: str, action: str, answer: str, status: int

@@ -699,6 +699,7 @@ class Container:
     repair_slot_media: Any
     resolve_p4_qc_unknown: Any
     reprocess_p4_qc_evidence: Any
+    requeue_assembly: Any
     prepare_variant: Any
     evaluate_qc: Any
     content_jobs_worker: Any
@@ -826,6 +827,7 @@ def build_container(
     repair_slot_media_adapter = import_module("growth_engine.application.content.repair_slot_media")
     resolve_p4_qc_adapter = import_module("growth_engine.application.ops.resolve_p4_qc_unknown")
     reprocess_p4_qc_adapter = import_module("growth_engine.application.ops.reprocess_p4_qc_evidence")
+    requeue_assembly_adapter = import_module("growth_engine.application.ops.requeue_assembly")
     p4_media_repair_store_adapter = import_module(
         "growth_engine.adapters.outbound.persistence.sqlite.p4_media_repair"
     )
@@ -1341,6 +1343,9 @@ def build_container(
             create_revision,
             now_ms=clock.now_ms,
             id_factory=ids.new_id,
+        ),
+        requeue_assembly=requeue_assembly_adapter.RequeueAssembly(
+            uow_factory, environment=channel_environment, now_ms=clock.now_ms, id_factory=ids.new_id
         ),
         prepare_variant=prepare_variant,
         evaluate_qc=evaluate_qc,

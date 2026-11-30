@@ -56,7 +56,8 @@ class RunLanesStore(Protocol):
 
     def ensure_slots(self, now_ms: int, *, horizon_days: int) -> object: ...
     def select_targets(self, lane: str, *, now_ms: int, horizon_days: int) -> Sequence[LaneTarget]: ...
-    def list_recent_topic_keys(self, since_ms: int) -> Sequence[str]: ...
+    def list_recent_topic_keys(self, since_ms: int, *, exclude_slot_id: str | None = None) -> Sequence[str]: ...
+    def never_reserved(self, slot_id: str) -> bool: ...
     def refresh_target(self, target_id: str) -> LaneTarget | None: ...
 
 
@@ -67,6 +68,7 @@ class LanePackageFactory(Protocol):
         lane: str,
         *,
         excluded_topic_keys: tuple[str, ...],
+        attempt: int = 0,
     ) -> LanePackage: ...
 
 
@@ -120,7 +122,8 @@ class RunLanes:
                 continue
             by_slot[target.slot_id].append(target)
 
-        recent_topics = set(self._store.list_recent_topic_keys(now_ms - _TOPIC_DEDUPE_MS))
+        since_ms = now_ms - _TOPIC_DEDUPE_MS
+        used_in_run: set[str] = set()
         reserved: list[str] = []
         raced: list[str] = []
         duplicate_slots: list[str] = []
@@ -130,12 +133,23 @@ class RunLanes:
             if len(slot_lanes) != 1:
                 raise ValueError("targets in a slot must share the slot lane")
             slot_lane = next(iter(slot_lanes))
+            # A slot nobody ever reserved may keep its own unused package, and gets one
+            # paid retry when that package repeats another slot's topic. Slots with any
+            # delivery history (for example a rejected post) never regenerate here.
+            fresh = lane != "replacement" and self._store.never_reserved(slot_id)
+            recent_topics = used_in_run | set(
+                self._store.list_recent_topic_keys(since_ms, exclude_slot_id=slot_id if fresh else None)
+            )
             excluded = tuple(sorted(recent_topics))
             package = self._packages.create(slot_id, slot_lane, excluded_topic_keys=excluded)
+            if fresh and package.topic_key in recent_topics:
+                package = self._packages.create(
+                    slot_id, slot_lane, excluded_topic_keys=excluded, attempt=1
+                )
             if package.topic_key in recent_topics:
                 duplicate_slots.append(slot_id)
                 continue
-            recent_topics.add(package.topic_key)
+            used_in_run.add(package.topic_key)
             correlation_id = f"lane:{lane}:{slot_id}:{now_ms}"
             for target in slot_targets:
                 try:

@@ -20,6 +20,7 @@ RUNTIME_BIN="${VENHO_GC2_RUNTIME_BIN:-$HOME/venho/growth-engine/current/.venv/bi
 case "$1" in
   reprocess-p4-qc-evidence|reprocess-generation-evidence) action=REPROCESS ;;
   resolve-p4-qc-unknown|resolve-generation-unknown) action=RESOLVE ;;
+  requeue-assembly) action=REQUEUE ;;
   *) action='' ;;
 esac
 

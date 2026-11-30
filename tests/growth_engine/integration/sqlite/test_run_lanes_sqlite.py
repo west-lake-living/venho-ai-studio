@@ -134,6 +134,25 @@ def test_sqlite_run_lanes_reserves_each_page_from_one_shared_package(tmp_path: P
     assert jobs == []
 
 
+def test_unreserved_slot_ignores_only_its_own_topic(tmp_path: Path) -> None:
+    uow_factory, ids, store, lane_store = _setup(tmp_path)
+    with uow_factory().begin_immediate() as tx:
+        slot_id = str(tx.connection.execute("SELECT id FROM slots").fetchone()["id"])
+        tx.packages.save(_package(slot_id))
+
+    assert lane_store.never_reserved(slot_id)
+    assert lane_store.list_recent_topic_keys(0) == ("topic-lane-synthetic",)
+    assert lane_store.list_recent_topic_keys(0, exclude_slot_id=slot_id) == ()
+    assert lane_store.list_recent_topic_keys(0, exclude_slot_id="another-slot") == ("topic-lane-synthetic",)
+
+    # A package left unreserved by an interrupted run is reused, not paid for again.
+    factory = _PackageFactory(LanePackage("package-lane-synthetic", "topic-lane-synthetic"), uow_factory)
+    runner = RunLanes(lane_store, factory, ReserveTarget(store, _Clock(), ids), _Clock())
+    assert len(runner.run_fast(horizon_days=1).reserved_target_ids) == 3
+    assert len(factory.calls) == 1
+    assert not lane_store.never_reserved(slot_id)
+
+
 def test_sqlite_fast_lane_skips_published_page_and_only_reserves_pending_pages(tmp_path: Path) -> None:
     uow_factory, ids, store, lane_store = _setup(tmp_path)
     with uow_factory().begin_immediate() as tx:

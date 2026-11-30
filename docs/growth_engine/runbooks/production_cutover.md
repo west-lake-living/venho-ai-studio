@@ -131,7 +131,7 @@ Trong khung khóa chỉ đọc Make History và ba đích. Sau 09:30 chạy `gc2
 
 ## Các slot tiếp theo
 
-Jobs lane tạo slot/target tự động mỗi ngày 00:10 ICT, horizon 14 ngày. Tác vụ tạo delivery tự động chạy Chủ nhật 20:00 và 22:00, cộng fast lane mỗi giờ :40 từ 07:40 đến 22:40. Cả hai chỉ chạy khi production không DISABLED và không pause; fast lane hiện cũng có thể lấy target tương lai chưa có delivery. Slot 28/11 được chuẩn bị bằng `expand`. Slot 30/11 nằm trong lượt Chủ nhật 29/11 nếu chưa tạo. Không có SLA cố định T-2. Telegram nhắc T-24h và T-6h theo mốc hạn của bài nếu bot và dashboard URL HTTPS đã cấu hình, poll 15 phút. Mọi delivery vẫn cần Harry duyệt.
+Jobs lane tạo slot/target tự động mỗi ngày 00:10 ICT, horizon 14 ngày. Tác vụ tạo delivery tự động chạy thứ Hai 06:00 và 07:00, cộng fast lane thứ Hai–thứ Bảy mỗi giờ :40 từ 07:40 đến 22:40. Chủ nhật không tạo bài; Harry duyệt bài tương lai vào thứ Hai. Cả hai chỉ chạy khi production không DISABLED và không pause; fast lane hiện cũng có thể lấy target tương lai chưa có delivery. Slot 28/11 được chuẩn bị bằng `expand`. Slot 30/11 nằm trong lượt Chủ nhật 29/11 nếu chưa tạo. Không có SLA cố định T-2. Telegram nhắc T-24h và T-6h theo mốc hạn của bài nếu bot và dashboard URL HTTPS đã cấu hình, poll 15 phút. Mọi delivery vẫn cần Harry duyệt.
 
 Nếu cần SLA T-2 cố định, task riêng là một lượt prepare hằng ngày cho đúng slot cadence sau hai ngày, idempotent theo slot, một package/ba target, reserve qua ledger hiện có và báo thiếu ngân sách. Ước tính 6.200 VND cho một draft + một ảnh, thêm 800–1.200 VND cho 2–3 lượt QC. Tổng 7.000–7.400 VND/slot, khoảng 112.000–140.600 VND cho 16–19 slot/tháng, trước ảnh bổ sung, retry và chi phí khác. Trần GC2 vẫn 500.000 VND/tháng.
 

@@ -9,12 +9,13 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from growth_engine.application.dto import EffectiveQcPolicy, FactSnapshot, VariantView
+from growth_engine.application.dto import EffectiveQcPolicy, FactSnapshot, QcResult, VariantView
 from growth_engine.application.errors import NotFound
+from growth_engine.application.media.qc_evidence import settled_response
 from growth_engine.application.ports.clock import Clock, IdGenerator
 from growth_engine.application.ports.content import QcEvaluator
 from growth_engine.application.ports.uow import UnitOfWork
-from growth_engine.domain.media.asset import VariantQcStatus
+from growth_engine.domain.media.asset import MediaVariant, VariantQcStatus
 from growth_engine.domain.media.qc import QcDecision, QcReport
 from growth_engine.domain.delivery.revision import normalize_caption
 
@@ -123,6 +124,11 @@ class EvaluateQc:
         paid_business_key = f"qc:{variant.sha256}:{caption_hash}:{facts.snapshot_hash}:{policy.ruleset_hash}"
         if retry_key:
             paid_business_key += f":retry:{retry_key}"
+        recovered = self._rebuild_from_settled_response(
+            paid_business_key, variant, caption, caption_hash, facts, policy
+        )
+        if recovered is not None:
+            return recovered
         reserved = self._reserve_budget(paid_business_key)
         provider_response_received = False
         evidence_events: list[dict[str, object]] = []
@@ -147,15 +153,7 @@ class EvaluateQc:
                 )
 
         try:
-            variant_view = VariantView(
-                variant_id=variant.id,
-                sha256=variant.sha256,
-                width=variant.width,
-                height=variant.height,
-                mime=variant.mime,
-                object_key=variant.object_key,
-                qc_status=variant.qc_status.value,
-            )
+            variant_view = _variant_view(variant)
             try:
                 evaluate_parameters = inspect.signature(self._evaluator.evaluate).parameters
             except (TypeError, ValueError):
@@ -183,31 +181,9 @@ class EvaluateQc:
             }))
             if reserved:
                 self._persist_provider_evidence(paid_business_key, evidence_events, settle=True)
-            if (
-                result.ruleset_hash != policy.ruleset_hash
-                or result.caption_hash != caption_hash
-                or result.fact_snapshot_hash != facts.snapshot_hash
-            ):
-                raise ValueError("QC result does not match the active policy, caption, or fact snapshot")
-
-            decision = _effective_decision(result.decision, result.result_json, policy.forbidden, result.coverage_gaps)
-            report = QcReport(
-                id=self._ids.new_id(),
-                variant_id=variant.id,
-                caption_hash=caption_hash,
-                ruleset_hash=policy.ruleset_hash,
-                fact_snapshot_hash=facts.snapshot_hash,
-                decision=decision,
-                coverage_gaps=tuple(dict.fromkeys(result.coverage_gaps)),
-                result_json=result.result_json,
-                created_at_ms=self._clock.now_ms(),
-            )
+            report = self._build_report(result, variant.id, caption_hash, facts, policy)
             with self._uow_factory().begin_immediate() as tx:
-                current_variant = tx.media.get_variant(variant.id)
-                if current_variant is None or current_variant.sha256 != variant.sha256:
-                    raise ValueError("media variant changed during QC")
-                self._update_variant_qc_status(tx, report)
-                tx.qc.save(report)
+                self._save_report(tx, report, variant.sha256)
                 if reserved:
                     paid_call = tx.budget.get(paid_business_key)
                     if paid_call is not None and paid_call["state"] == "RESERVED":
@@ -240,6 +216,67 @@ class EvaluateQc:
                     "QC provider call may have completed; the paid call was marked UNKNOWN."
                 ) from error
             raise
+
+    def _build_report(
+        self, result: QcResult, variant_id: str, caption_hash: str, facts: FactSnapshot, policy: EffectiveQcPolicy,
+    ) -> QcReport:
+        if (
+            result.ruleset_hash != policy.ruleset_hash
+            or result.caption_hash != caption_hash
+            or result.fact_snapshot_hash != facts.snapshot_hash
+        ):
+            raise ValueError("QC result does not match the active policy, caption, or fact snapshot")
+        return QcReport(
+            id=self._ids.new_id(),
+            variant_id=variant_id,
+            caption_hash=caption_hash,
+            ruleset_hash=policy.ruleset_hash,
+            fact_snapshot_hash=facts.snapshot_hash,
+            decision=_effective_decision(
+                result.decision, result.result_json, policy.forbidden, result.coverage_gaps
+            ),
+            coverage_gaps=tuple(dict.fromkeys(result.coverage_gaps)),
+            result_json=result.result_json,
+            created_at_ms=self._clock.now_ms(),
+        )
+
+    def _save_report(self, tx: UnitOfWork, report: QcReport, variant_sha256: str) -> None:
+        current_variant = tx.media.get_variant(report.variant_id)
+        if current_variant is None or current_variant.sha256 != variant_sha256:
+            raise ValueError("media variant changed during QC")
+        self._update_variant_qc_status(tx, report)
+        tx.qc.save(report)
+
+    def _rebuild_from_settled_response(
+        self,
+        business_key: str,
+        variant: MediaVariant,
+        caption: str,
+        caption_hash: str,
+        facts: FactSnapshot,
+        policy: EffectiveQcPolicy,
+    ) -> QcReport | None:
+        """Finish QC from a response already paid for; never calls the provider.
+
+        The business key pins image, caption, facts and ruleset, so the stored
+        response answers exactly this question.
+        """
+        if self._budget_policy is None:
+            return None
+        with self._uow_factory().read_only() as tx:
+            response = settled_response(tx.budget.get(business_key))
+        if response is None:
+            return None
+        try:
+            result = self._evaluator.reprocess_response(
+                _variant_view(variant), caption, facts, policy, response
+            )
+            report = self._build_report(result, variant.id, caption_hash, facts, policy)
+            with self._uow_factory().begin_immediate() as tx:
+                self._save_report(tx, report, variant.sha256)
+        except Exception as error:
+            raise QcPostResponseError(error) from None
+        return report
 
     def _reuse_matching_image_report(
         self, variant_id: str, sha256: str, caption_hash: str, fact_hash: str, ruleset_hash: str,
@@ -369,6 +406,18 @@ def _effective_decision(
     if decision is QcDecision.PASS and coverage_gaps:
         return QcDecision.REVIEW
     return decision
+
+
+def _variant_view(variant: MediaVariant) -> VariantView:
+    return VariantView(
+        variant_id=variant.id,
+        sha256=variant.sha256,
+        width=variant.width,
+        height=variant.height,
+        mime=variant.mime,
+        object_key=variant.object_key,
+        qc_status=variant.qc_status.value,
+    )
 
 
 def _variant_status(decision: QcDecision) -> VariantQcStatus:

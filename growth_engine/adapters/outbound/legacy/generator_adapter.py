@@ -107,8 +107,8 @@ class LegacyGeneratorAdapter:
         content_config = load_content_config(project, config_root=self.config_root)
         lanes = content_config.get("content_pillars", {}).get("lanes", {})
         lane_key = self._lane_key(request.lane, lanes, request.slot_id)
+        lane_key, topic = self._lane_topic(request, lanes, lane_key)
         lane = lanes[lane_key]
-        topic = self._topic(request, lane)
         candidates = list(lane.get("scenario_pool") or [])
         registry = self._scenario_registry(project)
         scenario_key = self._scenario_key(request, topic, candidates)
@@ -213,18 +213,38 @@ class LegacyGeneratorAdapter:
             raise ValueError("No content lanes with topics are configured")
         return available[_stable_index(slot_id, len(available))]
 
-    def _topic(self, request: DraftRequest, lane: Mapping[str, Any]) -> str:
+    def _lane_topic(
+        self, request: DraftRequest, lanes: Mapping[str, Any], lane_key: str
+    ) -> tuple[str, str]:
+        """Pick an unused topic, moving to another lane when a generic slot's lane is used up."""
         provided = request.facts.get("topic")
         if isinstance(provided, str) and provided.strip():
-            return provided.strip()
+            return lane_key, provided.strip()
+        recent = {item.casefold() for item in self._string_list(request.facts.get("recent_topics"))}
+        lane_keys = [lane_key]
+        requested = str(request.lane).lower()
+        if _LANE_ALIASES.get(requested, requested) not in lanes:
+            lane_keys += sorted(key for key, value in lanes.items() if key != lane_key and value.get("topics"))
+        for key in lane_keys:
+            pillar = str(lanes[key].get("id") or key)
+            # Callers exclude topic keys; plain topic text is accepted too.
+            unused = [
+                topic for topic in self._lane_topics(lanes[key])
+                if topic.casefold() not in recent and _topic_key(pillar, topic).casefold() not in recent
+            ]
+            if unused:
+                return key, unused[_stable_index(request.slot_id, len(unused))]
+        topics = self._lane_topics(lanes[lane_key])
+        if not topics:
+            raise ValueError(f"Lane has no topic candidates: {lanes[lane_key].get('id', 'unknown')}")
+        return lane_key, topics[_stable_index(request.slot_id, len(topics))]
+
+    @staticmethod
+    def _lane_topics(lane: Mapping[str, Any]) -> list[str]:
         topics = [str(value).strip() for value in lane.get("topics", []) if str(value).strip()]
         for special in lane.get("special_topics", []) or []:
             topics.extend(str(value).strip() for value in special.get("topics", []) if str(value).strip())
-        recent = {item.casefold() for item in self._string_list(request.facts.get("recent_topics"))}
-        candidates = [value for value in topics if value.casefold() not in recent] or topics
-        if not candidates:
-            raise ValueError(f"Lane has no topic candidates: {lane.get('id', 'unknown')}")
-        return candidates[_stable_index(request.slot_id, len(candidates))]
+        return topics
 
     def _scenario_key(self, request: DraftRequest, topic: str, candidates: list[str]) -> str:
         requested = request.facts.get("scenario_key")

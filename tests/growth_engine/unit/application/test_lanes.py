@@ -222,9 +222,10 @@ def test_jobs_worker_runs_ict_cron_tasks_at_the_scheduled_times_for_a_week():
         "Sat 00:10",
         "Sun 00:10",
     ]
-    assert seen["weekly"] == ["Sun 20:00", "Sun 22:00"]
+    assert seen["weekly"] == ["Mon 06:00", "Mon 07:00"]
     assert "Mon 07:40" in seen["fast"] and "Mon 22:40" in seen["fast"]
-    assert len(seen["fast"]) == 16 * 7
+    assert len(seen["fast"]) == 16 * 6
+    assert not any(run.startswith("Sun") for run in seen["fast"])
     assert seen["replacement"][0] == "Mon 00:15"
     assert len(seen["replacement"]) == 4 * 24 * 7
 
@@ -261,8 +262,12 @@ class FakeLaneStore:
         self.selection_modes = getattr(self, "selection_modes", []) + [lane]
         return list(self.targets.values())
 
-    def list_recent_topic_keys(self, since_ms: int) -> tuple[str, ...]:
+    def list_recent_topic_keys(self, since_ms: int, *, exclude_slot_id: str | None = None) -> tuple[str, ...]:
+        self.excluded_slots = getattr(self, "excluded_slots", []) + [exclude_slot_id]
         return self.recent
+
+    def never_reserved(self, slot_id: str) -> bool:
+        return getattr(self, "fresh", False)
 
     def refresh_target(self, target_id: str) -> LaneTarget | None:
         self.refreshed.append(target_id)
@@ -274,8 +279,11 @@ class FakePackageFactory:
         self.packages = iter(packages)
         self.requests: list[tuple[str, str, tuple[str, ...]]] = []
 
-    def create(self, slot_id: str, lane: str, *, excluded_topic_keys: tuple[str, ...]) -> LanePackage:
+    def create(
+        self, slot_id: str, lane: str, *, excluded_topic_keys: tuple[str, ...], attempt: int = 0
+    ) -> LanePackage:
         self.requests.append((slot_id, lane, excluded_topic_keys))
+        self.attempts = getattr(self, "attempts", []) + [attempt]
         return next(self.packages)
 
 
@@ -361,6 +369,41 @@ def test_topic_key_used_in_last_120_days_is_not_reserved():
     assert result.duplicate_topic_slot_ids == ("slot-1",)
     assert packages.requests[0][2] == ("topic-recent",)
     assert reserve.calls == []
+
+
+def test_unreserved_slot_with_a_duplicate_topic_gets_exactly_one_retry():
+    clock = FakeClock(datetime(2026, 11, 4, 4, 0, tzinfo=timezone.utc))
+    for second, reserved, duplicates in (
+        ("topic-new", ("target-a",), ()),
+        ("topic-recent", (), ("slot-1",)),
+    ):
+        store = FakeLaneStore([_target("target-a", "fb_hanoi", lane="regular")], recent=("topic-recent",))
+        store.fresh = True
+        packages = FakePackageFactory([LanePackage("p1", "topic-recent"), LanePackage("p2", second)])
+        reserve = FakeReserveTarget()
+
+        result = _runner(store, packages, reserve, clock).run_fast(horizon_days=14)
+
+        assert packages.attempts == [0, 1]
+        assert store.excluded_slots == ["slot-1"]
+        assert result.reserved_target_ids == reserved
+        assert result.duplicate_topic_slot_ids == duplicates
+        assert [call[1] for call in reserve.calls] == (["p2"] if reserved else [])
+
+
+def test_slot_with_delivery_history_and_replacement_lane_never_retry():
+    clock = FakeClock(datetime(2026, 11, 4, 4, 0, tzinfo=timezone.utc))
+    for run, fresh in (("run_fast", False), ("run_replacement", True)):
+        store = FakeLaneStore(
+            [_target("target-a", "fb_hanoi", state=DeliveryState.SUPERSEDED, lane="regular")],
+            recent=("topic-recent",),
+        )
+        store.fresh = fresh
+        packages = FakePackageFactory([LanePackage("p1", "topic-recent")])
+        result = getattr(_runner(store, packages, FakeReserveTarget(), clock), run)(horizon_days=14)
+        assert packages.attempts == [0]
+        assert store.excluded_slots == [None]
+        assert result.duplicate_topic_slot_ids == ("slot-1",)
 
 
 def test_replacement_lane_never_replaces_target_with_live_execution_or_published_delivery():

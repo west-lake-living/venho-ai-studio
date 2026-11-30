@@ -258,3 +258,36 @@ def test_fact_source_does_not_create_missing_fact_directory(tmp_path):
     assert snapshot.facts == {}
     assert len(snapshot.snapshot_hash) == 64
     assert not facts_dir.exists()
+
+
+def _topic_request(lane: str, recent: list[str], slot_id: str = "slot-topic-1", **facts) -> DraftRequest:
+    return DraftRequest(
+        project_id="venho_hotel", slot_id=slot_id, lane=lane, at_ms=1_799_000_000_000,
+        facts={"recent_topics": recent, **facts},
+    )
+
+
+_LANES = {
+    "monday": {"id": "west_lake_life", "topics": ["ho tay", "ha noi"]},
+    "friday": {"id": "hotel_experience", "topics": ["phong"]},
+}
+
+
+def test_topic_selection_excludes_recent_topic_keys_not_only_text():
+    from growth_engine.adapters.outbound.legacy.generator_adapter import _topic_key
+
+    adapter = LegacyGeneratorAdapter(repo_root=REPO_ROOT, generator_fn=FakeTextProvider(), image_provider=FakeImageProvider(b""))
+    for used, left in (("ho tay", "ha noi"), ("ha noi", "ho tay")):
+        for recent in ([_topic_key("west_lake_life", used)], [used]):
+            assert adapter._lane_topic(_topic_request("monday", recent), _LANES, "monday") == ("monday", left)
+
+
+def test_generic_slot_moves_lane_when_exhausted_but_named_lane_does_not():
+    from growth_engine.adapters.outbound.legacy.generator_adapter import _topic_key
+
+    adapter = LegacyGeneratorAdapter(repo_root=REPO_ROOT, generator_fn=FakeTextProvider(), image_provider=FakeImageProvider(b""))
+    used = [_topic_key("west_lake_life", topic) for topic in ("ho tay", "ha noi")]
+    assert adapter._lane_topic(_topic_request("regular", used), _LANES, "monday") == ("friday", "phong")
+    assert adapter._lane_topic(_topic_request("monday", used), _LANES, "monday")[0] == "monday"
+    provided = _topic_request("regular", used, topic="chu de rieng")
+    assert adapter._lane_topic(provided, _LANES, "monday") == ("monday", "chu de rieng")

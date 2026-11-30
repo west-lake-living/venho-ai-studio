@@ -68,13 +68,21 @@ class SqliteRunLanesStore:
             ).fetchall()
         return tuple(self._lane_target(row) for row in rows)
 
-    def list_recent_topic_keys(self, since_ms: int) -> Sequence[str]:
+    def list_recent_topic_keys(self, since_ms: int, *, exclude_slot_id: str | None = None) -> Sequence[str]:
         with self._uow_factory().read_only() as tx:
             rows = tx.connection.execute(
-                "SELECT DISTINCT topic_key FROM content_packages WHERE created_at>=? ORDER BY topic_key",
-                (since_ms,),
+                "SELECT DISTINCT topic_key FROM content_packages "
+                "WHERE created_at>=? AND (? IS NULL OR slot_id<>?) ORDER BY topic_key",
+                (since_ms, exclude_slot_id, exclude_slot_id),
             ).fetchall()
         return tuple(str(row[0]) for row in rows)
+
+    def never_reserved(self, slot_id: str) -> bool:
+        with self._uow_factory().read_only() as tx:
+            return tx.connection.execute(
+                "SELECT 1 FROM deliveries d JOIN slot_targets st ON st.id=d.target_id WHERE st.slot_id=? LIMIT 1",
+                (slot_id,),
+            ).fetchone() is None
 
     def refresh_target(self, target_id: str) -> LaneTarget | None:
         with self._uow_factory().read_only() as tx:

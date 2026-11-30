@@ -28,6 +28,7 @@ _URL = re.compile(r"https?://[^\s\])}>,]+", re.IGNORECASE)
 _LONG_SECRET = re.compile(r"\b[A-Za-z0-9_-]{48,}\b")
 _API_KEY = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9_-]{16,}|ya29\.[A-Za-z0-9._-]{16,})\b")
 _ERROR_CODE = re.compile(r"^(?:ERR_)?[A-Z][A-Z0-9_]{1,96}$")
+_LAKE_VIEW_ROOM_PATH = re.compile(r"room/ViewHo-room-([12])/")
 _LOG = logging.getLogger(__name__)
 
 
@@ -360,11 +361,7 @@ class ContentJobsWorker:
                 )
             variant_id = str(variant_row["id"])
             provenance = option.get("provenance", {})
-            subject = (
-                str(provenance.get("dna_subject"))
-                if isinstance(provenance, dict) and provenance.get("dna_subject")
-                else "outside"
-            )
+            subject = _qc_subject(provenance)
             qc_report = self._evaluate_qc.execute(
                 variant_id=variant_id,
                 caption=caption,
@@ -455,6 +452,25 @@ def _media_profile(name: str):
         return profiles[name]
     except KeyError as error:
         raise ValueError("content job media profile is unsupported") from error
+
+
+def _qc_subject(provenance: object) -> str:
+    """Name the DNA subject to check an image against.
+
+    `lake_view_room` is one content subject backed by two physical rooms, each
+    with its own DNA; the photo's folder says which room it shows. An unknown
+    room keeps the logical name, which the QC policy rejects.
+    """
+    if not isinstance(provenance, dict) or not provenance.get("dna_subject"):
+        return "outside"
+    subject = str(provenance["dna_subject"])
+    if subject != "lake_view_room":
+        return subject
+    for key in ("reference_local_library_path", "relative_path"):
+        match = _LAKE_VIEW_ROOM_PATH.match(str(provenance.get(key) or ""))
+        if match is not None:
+            return f"lake_view_room_{match.group(1)}"
+    return subject
 
 
 def _select_option(candidates: Mapping[str, tuple[Any, Any]]) -> str | None:

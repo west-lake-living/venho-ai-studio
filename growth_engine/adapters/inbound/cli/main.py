@@ -483,6 +483,45 @@ def reprocess_p4_qc_evidence(
     }, ensure_ascii=False, sort_keys=True))
 
 
+@app.command("requeue-assembly")
+def requeue_assembly(
+    ctx: typer.Context,
+    job_id: str = typer.Option(..., "--job", help="Failed assemble_revision job ID."),
+    preflight_only: bool = typer.Option(False, "--preflight-only", help="Read-only operator preflight."),
+    operator_confirmed: str | None = typer.Option(None, "--operator-confirmed", hidden=True),
+) -> None:
+    """Retry one failed draft assembly; the result still needs human approval."""
+    _require_p4_confirmation(preflight_only, operator_confirmed, "REQUEUE", job_id)
+    try:
+        service = ctx.obj.get("requeue_assembly_service") if isinstance(ctx.obj, dict) else None
+        if service is None:
+            from growth_engine.bootstrap import build_container
+
+            service = build_container(Settings.from_env()).requeue_assembly
+        plan = service.preview(job_id) if preflight_only else service.execute(job_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        typer.echo(json.dumps({
+            "result": "BLOCKED",
+            "code": getattr(error, "code", "ERR_GC2_REQUEUE_ASSEMBLY_BLOCKED"),
+            "reason": _safe_cli_error(error),
+        }, ensure_ascii=False, sort_keys=True), err=True)
+        raise typer.Exit(code=1) from error
+    summary = {
+        "job_id": plan.job_id,
+        "delivery_id": plan.delivery_id,
+        "slot": plan.slot,
+        "channel_key": plan.channel_key,
+        "max_new_qc_calls": plan.max_new_qc_calls,
+    }
+    if plan.already_processed:
+        summary["result"] = "ALREADY_PROCESSED"
+    elif preflight_only:
+        summary["preflight"] = "READY"
+    else:
+        summary["result"] = "REQUEUED"
+    typer.echo(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+
+
 def _p4_qc_summary(result_json: str) -> dict[str, object]:
     report = json.loads(result_json)
     if not isinstance(report, dict):

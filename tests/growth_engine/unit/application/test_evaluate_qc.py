@@ -277,6 +277,89 @@ def test_response_then_postprocess_failure_settles_and_retains_filtered_evidence
     assert "secret" not in row["provider_response_json"]
 
 
+class _PaidOnceQc:
+    """Fails if the provider is called; can rebuild from a stored response."""
+
+    def __init__(self, decision: str = "REVIEW", error: Exception | None = None) -> None:
+        self.decision = decision
+        self.error = error
+        self.rebuilt: list[object] = []
+
+    def compile_policy(self, project, subject, scenario):
+        return EffectiveQcPolicy(project, subject, scenario, "0" * 64, ("_synthetic_rule",))
+
+    def evaluate(self, *args, **kwargs):
+        raise AssertionError("a settled response must not be paid for twice")
+
+    def reprocess_response(self, variant, caption, facts, policy, response):
+        self.rebuilt.append(response)
+        if self.error is not None:
+            raise self.error
+        return _qc_result(self.decision)
+
+
+def _settled_qc(qc, *, state: str = "SETTLED", http_status: int = 200, stored: bool = True):
+    events = [
+        {"source": "provider", "event": {"event": "response_received", "http_status": http_status}},
+        {"source": "validator", "event": {"rawResponse": {"dna_matches": []}}},
+    ]
+    key = f"qc:{_VARIANT_SHA}:{sha256(b'Synthetic caption').hexdigest()}:{_HASH_C}:{'0' * 64}"
+    budget = _FakeBudgetRepo()
+    budget.rows[key] = {
+        "state": state, "reserved_minor": 400, "actual_minor": 400,
+        "provider_response_json": json.dumps(events) if stored else None,
+    }
+    reports, media = _FakeQcRepo(), _FakeMediaRepo(_variant())
+    uow = _FakeUnitOfWork(media, reports, budget)
+    use_case = EvaluateQc(
+        lambda: uow, qc, FakeClock(1234), SeqIds("qc-recover"),
+        variant_qc_status_updater=lambda tx, variant_id, status: tx.media.save_variant_status(variant_id, status),
+        budget_policy=SimpleNamespace(monthly_cap_minor=10_000, currency="VND"), cost_estimate_minor=400,
+    )
+    run = lambda: use_case.execute(
+        variant_id="variant-1", caption="Synthetic caption", facts=FactSnapshot({}, _HASH_C),
+        project="venho_hotel", subject="outside",
+    )
+    return run, reports, media, budget
+
+
+def test_settled_response_without_report_is_rebuilt_without_a_provider_call() -> None:
+    qc = _PaidOnceQc()
+    run, reports, media, budget = _settled_qc(qc)
+
+    report = run()
+
+    assert report.decision is QcDecision.REVIEW
+    assert reports.reports == [report]
+    assert media.variant.qc_status is VariantQcStatus.REVIEW
+    assert qc.rebuilt == [{"dna_matches": []}]
+    assert len(budget.rows) == 1
+
+
+def test_rebuilt_failure_decision_is_kept_as_a_failure() -> None:
+    run, _reports, media, _budget = _settled_qc(_PaidOnceQc("FAIL"))
+    assert run().decision is QcDecision.FAIL
+    assert media.variant.qc_status is VariantQcStatus.FAIL
+
+
+def test_unreadable_settled_response_fails_without_paying_again() -> None:
+    run, reports, _media, budget = _settled_qc(_PaidOnceQc(error=ValueError("field $: bad")))
+    with pytest.raises(QcPostResponseError):
+        run()
+    assert reports.reports == [] and len(budget.rows) == 1
+
+
+@pytest.mark.parametrize(
+    "options", [{"state": "UNKNOWN"}, {"state": "RESERVED"}, {"http_status": 500}, {"stored": False}]
+)
+def test_unconfirmed_paid_call_is_never_rebuilt_or_repeated(options) -> None:
+    qc = _PaidOnceQc()
+    run, reports, _media, _budget = _settled_qc(qc, **options)
+    with pytest.raises(QcPaidCallUnknown):
+        run()
+    assert qc.rebuilt == [] and reports.reports == []
+
+
 def test_failure_before_confirmed_response_remains_unknown() -> None:
     class BeforeResponseQc:
         def compile_policy(self, project, subject, scenario):

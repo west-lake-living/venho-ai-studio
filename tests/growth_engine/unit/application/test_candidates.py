@@ -388,8 +388,11 @@ class WeeklyFakeStore:
         assert mode == "weekly"
         return self.targets
 
-    def list_recent_topic_keys(self, since_ms: int):
+    def list_recent_topic_keys(self, since_ms: int, *, exclude_slot_id: str | None = None):
         return ()
+
+    def never_reserved(self, slot_id: str) -> bool:
+        return True
 
     def refresh_target(self, target_id: str):
         return next((target for target in self.targets if target.target_id == target_id), None)

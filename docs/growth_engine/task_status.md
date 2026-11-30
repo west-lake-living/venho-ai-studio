@@ -359,3 +359,12 @@ The plan snapshot and code-delta table were refreshed to include the production 
 **Files:** `repositories/dispatch.py`, `api/routers/media.py`, `validator_studio/observe_adapter.py`, `repositories/publish_scheduler.py`, and their tests.
 **Verify:** 10 new tests failed before and pass after, including approved-REVIEW → fake Make → media fetch → grant. All 14 stored production QC responses parse. Full suite: 2433 passed, 69 failed, all in `legacy_test_baseline.txt`, 0 new.
 **Left:** deploy; first real Make/Facebook run on 02/12 09:00; subject/DNA mismatch on 04/12; 07/12 and 11/12 have a package without a delivery; `cutover-window.sh` dates (`expand`, `resume-three`) have passed.
+
+### GC2 — Lake-view room QC, assembly requeue, Monday review (2026-11-30)
+**Status:** CODED; not deployed. Follows hotfix `c7d4b553`.
+**Error 4 (04/12):** `lake_view_room` has no DNA of its own; two rooms do. QC now checks `lake_view_room_1/2` from the photo folder. An unknown room still fails closed.
+**12/12:** a settled QC response without a report is now rebuilt offline instead of raising UNKNOWN. New `requeue-assembly --job` (wrapper confirmation `REQUEUE`) puts a FAILED draft assembly back in the jobs lane; allowed while LIVE, refused past deadline or with dispatch artifacts, audited.
+**Schedule:** weekly drafts move from Sunday 20:00/22:00 to Monday 06:00/07:00; fast lane runs Monday–Saturday. Reminders and digest still run daily.
+**Verify:** rehearsal on a copy of the production DB with network blocked: 12/12 → IN_REVIEW, 0 provider calls; 04/12 → IN_REVIEW, 2 (faked) QC calls against `lake_view_room_1`.
+**07/12 and 11/12:** topic selection compared topic text with topic keys, so it never excluded anything, and the duplicate package was replayed forever. Selection now excludes keys and moves to another lane when a generic slot's lane is used up. A slot with no delivery history gets one paid retry under its own key; slots with any history (for example a rejected post) and the replacement lane are unchanged. Rehearsal on the DB copy: both slots reserved with new topics, second run added nothing.
+**Left:** the generator can still pair a room-2 DNA prompt with a room-1 reference photo. About 31 lane topics against a 120-day dedupe at 16 posts/month will run out in roughly two months; after that a slot can pay for a repeat and be skipped.

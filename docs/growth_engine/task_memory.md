@@ -31,3 +31,6 @@
 - `REVIEW` is the normal QC outcome in production. Approve, dispatch, signed media and authorize must share the policy `{PASS, REVIEW}`; `FAIL`, `QUARANTINED` and `PENDING` stay blocked. Earlier tests seeded only `PASS`, which hid the mismatch.
 - `claim_due` skips non-matching commands silently: worker task counts and heartbeat look healthy while nothing is sent. Check `transport_attempts` and `executions`.
 - Harry accepted that REVIEW images publish on human approval; the reviewer's eye is the last gate.
+
+### 2026-11-30 — Harry reviews upcoming posts on Mondays
+- From 30/11/2026 Harry approves future posts every Monday, never on Sunday. A Monday session must also cover the following Monday's 09:00 post, which publishes before that day's review.
