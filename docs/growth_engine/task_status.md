@@ -385,3 +385,8 @@ The plan snapshot and code-delta table were refreshed to include the production 
 **Dashboard:** edited text survives reload and a failed check; the text box is locked while an image uploads; closing with unsaved text asks first.
 **Verify:** full suite 69 failed, all baseline; jsdom run of the sheet covering upload, failed check, reload and close.
 **Left:** deploy; Harry pastes the seven Vietnamese captions and approves again; the curated rule "no floor-to-ceiling glass wall" rejected a real room photo (5e0b129f), not changed.
+
+### GC2 — Uploaded photos skip the AI image check (2026-11-30)
+**Status:** CODED in this repo and `venho-os` (branch `fix/growth-upload-no-check`); merged and deployed with Harry's approval on 2026-11-30 (release = this commit). Harry: manually posted images no longer go through the check.
+**Change:** for a `source_type=upload` image the jobs worker records a QC report with decision `REVIEW` and gap `image_check_skipped_operator_upload` (who accepted it, no provider call, 0 VND). Text edits on such posts are free too. File decoding, JPEG conversion, size limits, quarantine and human approval still apply. AI and library images are checked as before.
+**Verify:** full suite 69 failed, all baseline; rehearsal on a production DB copy with the AI check set to fail if called: upload, approve, text edit and the photo rejected on 30/11 all pass with 0 paid calls.

@@ -102,6 +102,7 @@ class BuildReviewSnapshot:
                     "variant_id": option.variant_id,
                     "label": option.label,
                     "qc_status": option.qc_status,
+                    "uploaded": option.uploaded,
                     "sha256": option.sha256,
                     "preview_url": self._preview_url_builder(option.sha256),
                     "selected": data.variant is not None and option.variant_id == data.variant.id,

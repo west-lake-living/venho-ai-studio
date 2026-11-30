@@ -43,6 +43,12 @@ class QcPostResponseError(RuntimeError):
         super().__init__(self.public_message)
 
 
+class QuarantinedImageError(RuntimeError):
+    public_message = "Ảnh đang bị cách ly; không thể dùng."
+
+
+# Uploaded photos are the operator's own: no AI check, the human approval is the gate.
+_OPERATOR_UPLOAD_RULESET = hashlib.sha256(b"operator-upload-v1").hexdigest()
 VariantQcStatusUpdater = Callable[[UnitOfWork, str, VariantQcStatus], None]
 _SECRET_KEY = re.compile(
     r"(?i)(authorization|bearer|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|password|secret|(?:^|_)token(?:$|_))"
@@ -216,6 +222,36 @@ class EvaluateQc:
                     "QC provider call may have completed; the paid call was marked UNKNOWN."
                 ) from error
             raise
+
+    def accept_upload(self, *, variant_id: str, caption: str, facts: FactSnapshot, actor: str) -> QcReport:
+        """Record that an operator-uploaded image skipped the AI check; never calls a provider."""
+        with self._uow_factory().read_only() as tx:
+            variant = tx.media.get_variant(variant_id)
+        if variant is None:
+            raise NotFound("Không tìm thấy biến thể ảnh.")
+        if variant.qc_status is VariantQcStatus.QUARANTINED:
+            raise QuarantinedImageError(QuarantinedImageError.public_message)
+        caption_hash = hashlib.sha256(normalize_caption(caption).encode("utf-8")).hexdigest()
+        existing = self._find_report(variant_id, caption_hash, facts.snapshot_hash, _OPERATOR_UPLOAD_RULESET)
+        if existing is not None:
+            return existing
+        report = QcReport(
+            id=self._ids.new_id(),
+            variant_id=variant_id,
+            caption_hash=caption_hash,
+            ruleset_hash=_OPERATOR_UPLOAD_RULESET,
+            fact_snapshot_hash=facts.snapshot_hash,
+            decision=QcDecision.REVIEW,
+            coverage_gaps=("image_check_skipped_operator_upload",),
+            result_json=json.dumps(
+                {"accepted_by": actor, "check": "skipped_operator_upload"},
+                ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            ),
+            created_at_ms=self._clock.now_ms(),
+        )
+        with self._uow_factory().begin_immediate() as tx:
+            self._save_report(tx, report, variant.sha256)
+        return report
 
     def _build_report(
         self, result: QcResult, variant_id: str, caption_hash: str, facts: FactSnapshot, policy: EffectiveQcPolicy,

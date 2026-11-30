@@ -298,7 +298,7 @@ class SqliteReviewStore:
                           r.payload_hash AS revision_hash, r.variant_id, v.id AS variant_found,
                           v.asset_id, v.transform_version, v.sha256, v.object_key, v.width,
                           v.height, v.mime, v.byte_size, v.qc_status, v.created_at AS variant_created_at,
-                          ma.metadata_json AS asset_metadata_json,
+                          ma.metadata_json AS asset_metadata_json, ma.source_type AS asset_source_type,
                           q.decision AS qc_decision,
                           EXISTS(SELECT 1 FROM executions e WHERE e.delivery_id=d.id
                             AND e.state IN ('AUTHORIZED','REPORTED','UNKNOWN')) AS live_execution,
@@ -365,13 +365,15 @@ class SqliteReviewStore:
                 variant=variant,
                 action_context=action_context,
                 image_label=_asset_label(row["asset_metadata_json"]),
-                image_options=_image_options(tx.connection, row["source_snapshot_json"], variant),
+                image_options=_image_options(
+                    tx.connection, row["source_snapshot_json"], variant, row["asset_source_type"]
+                ),
                 pending_revision_job_id=pending_revision_job(tx.connection, delivery_id),
             )
 
 
 def _image_options(
-    connection: Any, source_snapshot_json: str, current: MediaVariant | None
+    connection: Any, source_snapshot_json: str, current: MediaVariant | None, current_source: str | None
 ) -> tuple[ReviewImageOption, ...]:
     """Checked images drafted for this post, in the format its channel publishes."""
     if current is None:
@@ -393,7 +395,8 @@ def _image_options(
     if all(option.variant_id != current.id for option in options):
         options.append(ReviewImageOption(
             asset_id=current.asset_id, variant_id=current.id, sha256=current.sha256,
-            label="Ảnh đang dùng", qc_status=current.qc_status.value,
+            label="Ảnh tải lên" if current_source == "upload" else "Ảnh đang dùng",
+            qc_status=current.qc_status.value, uploaded=current_source == "upload",
         ))
     return tuple(options)
 

@@ -433,20 +433,29 @@ class ContentJobsWorker:
             if variant is None:
                 raise ValueError("edited image could not be prepared")
             variant_id = str(variant["id"])
-        report = self._evaluate_qc.execute(
-            variant_id=variant_id,
-            caption=caption,
-            facts=FactSnapshot(json.loads(str(row["fact_snapshot_json"])), str(row["fact_snapshot_hash"])),
-            project=str(row["project_id"]),
-            subject=_edit_subject(str(row["source_snapshot_json"]), asset_id),
-        )
+        facts = FactSnapshot(json.loads(str(row["fact_snapshot_json"])), str(row["fact_snapshot_hash"]))
+        actor = _required(payload, "actor")
+        with self._uow_factory().read_only() as tx:
+            asset = tx.media.get_asset(asset_id)
+        if asset is not None and asset.source_type == "upload":
+            report = self._evaluate_qc.accept_upload(
+                variant_id=variant_id, caption=caption, facts=facts, actor=actor
+            )
+        else:
+            report = self._evaluate_qc.execute(
+                variant_id=variant_id,
+                caption=caption,
+                facts=facts,
+                project=str(row["project_id"]),
+                subject=_edit_subject(str(row["source_snapshot_json"]), asset_id),
+            )
         if report.decision.value == "FAIL":
             raise DomainError(ErrorCode.QC_FAILED, "Ảnh không đạt kiểm tra chất lượng; bản sửa chưa được lưu.")
         self._create_revision.execute(
             delivery_id,
             expected_row_version=int(row["row_version"]),
             draft=RevisionDraft(caption=caption, variant_id=variant_id),
-            actor=_required(payload, "actor"),
+            actor=actor,
         )
 
     def _complete(self, job_id: str, token: str, state: str, error: str | None) -> None:

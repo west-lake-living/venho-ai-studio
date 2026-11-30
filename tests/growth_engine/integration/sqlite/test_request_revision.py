@@ -27,7 +27,7 @@ DELIVERY = "delivery-synthetic"
 class Env:
     def __init__(self, tmp_path: Path) -> None:
         self.database, self.uow, _slot, _variant_b, _caption, self.revision = _fixture(
-            tmp_path, source_snapshot=json.dumps({"images": [
+            tmp_path, source_type="ai_generated", source_snapshot=json.dumps({"images": [
                 {"option_id": "A", "asset_id": "asset-synthetic", "source_type": "ai_generated",
                  "provenance": {"dna_subject": "lobby"}},
                 {"option_id": "C", "asset_id": "asset-other", "source_type": "legacy",
@@ -36,6 +36,7 @@ class Env:
         )
         self.clock = FakeClock(500)
         self.calls: list[dict] = []
+        self.upload_ids = SeqIds("up")
         self.decision = QcDecision.REVIEW
         # asset-other is drafted for this post and already checked with the current caption.
         with self.uow().begin_immediate() as tx:
@@ -73,6 +74,15 @@ class Env:
             tx.qc.save(report)
             tx.media.update_qc_status(variant.id, VariantQcStatus(self.decision.value))
             return report
+
+    def accept_upload(self, **values):
+        from growth_engine.application.media.evaluate_qc import EvaluateQc
+
+        class NoProvider:
+            def __getattr__(self, name):
+                raise AssertionError("an uploaded image must not reach the AI check")
+
+        return EvaluateQc(self.uow, NoProvider(), self.clock, self.upload_ids).accept_upload(**values)
 
     def ask(self, key: str = "k", version: int = 4, **values):
         values = {"caption": None, "variant_id": None, "asset_id": None, **values}
@@ -117,11 +127,43 @@ def test_new_caption_is_checked_by_the_worker_then_saved(env: Env) -> None:
     assert env.row("SELECT count(*) FROM outbox_commands") == (0,)
 
 
-def test_uploaded_image_is_prepared_and_checked_against_the_planned_subject(env: Env) -> None:
+def test_uploaded_image_skips_the_ai_check_but_still_needs_approval(env: Env) -> None:
     env.ask(asset_id="asset-upload")
     assert env.worker.process_once().completed == 1
-    assert env.calls[0]["subject"] == "lobby" and env.calls[0]["variant_id"] == "v-upload"
-    assert env.snapshot().image_options[-1]["label"] == "Ảnh đang dùng"
+    assert env.calls == []
+    snapshot = env.snapshot()
+    current = snapshot.image_options[-1]
+    assert (current["label"], current["uploaded"], snapshot.state) == ("Ảnh tải lên", True, "IN_REVIEW")
+    assert env.row("SELECT active_approval_id FROM deliveries") == (None,)
+    assert "image_check_skipped_operator_upload" in env.row(
+        "SELECT coverage_gaps_json FROM qc_reports q JOIN delivery_revisions r ON r.qc_report_id=q.id "
+        "JOIN deliveries d ON d.current_revision_id=r.id"
+    )[0]
+    # Editing the text of a post that uses an uploaded photo is free as well.
+    env.ask("k2", version=snapshot.row_version, caption="Nội dung mới")
+    assert env.worker.process_once().completed == 1
+    assert env.calls == [] and env.snapshot().caption == "Nội dung mới"
+
+
+def test_an_uploaded_image_rejected_earlier_can_be_used_again(env: Env) -> None:
+    with env.uow().begin_immediate() as tx:
+        tx.media.save_variant(_variant("v-upload", "asset-upload", b"upload", VariantQcStatus.FAIL))
+        report = _qc("qc-old", tx.media.get_variant("v-upload"), "Synthetic approved caption",
+                     env.revision.payload["fact_snapshot_hash"])
+        object.__setattr__(report, "decision", QcDecision.FAIL)
+        tx.qc.save(report)
+    env.clock.set(600)
+    env.ask(asset_id="asset-upload")
+    assert env.worker.process_once().completed == 1
+    assert env.row("SELECT qc_status FROM media_variants WHERE id='v-upload'") == ("REVIEW",)
+
+
+def test_a_quarantined_upload_stays_blocked(env: Env) -> None:
+    with env.uow().begin_immediate() as tx:
+        tx.media.save_variant(_variant("v-upload", "asset-upload", b"upload", VariantQcStatus.QUARANTINED))
+    env.ask(asset_id="asset-upload")
+    assert env.worker.process_once().failed == 1
+    assert env.row("SELECT current_revision_id FROM deliveries") == ("revision-a",)
 
 
 def test_failed_check_keeps_the_current_post(env: Env) -> None:

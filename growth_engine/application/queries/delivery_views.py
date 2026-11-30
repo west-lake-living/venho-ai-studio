@@ -15,6 +15,7 @@ class ReviewImageOption:
     sha256: str
     label: str
     qc_status: str
+    uploaded: bool = False
 
 
 @dataclass(frozen=True)

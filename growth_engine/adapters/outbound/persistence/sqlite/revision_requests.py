@@ -75,7 +75,8 @@ class SqliteRevisionRequestStore:
         with self._uow_factory().read_only() as tx:
             return tx.connection.execute(
                 """SELECT 1 FROM qc_reports
-                   WHERE variant_id=? AND caption_hash=? AND fact_snapshot_hash=? LIMIT 1""",
+                   WHERE variant_id=? AND caption_hash=? AND fact_snapshot_hash=?
+                     AND decision IN ('PASS','REVIEW') LIMIT 1""",
                 (variant_id, caption_hash, fact_snapshot_hash),
             ).fetchone() is not None
 

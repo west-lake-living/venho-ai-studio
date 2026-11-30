@@ -26,7 +26,8 @@ from tests.growth_engine.support.fakes import FakeClock, SeqIds
 
 
 def _fixture(
-    tmp_path: Path, *, queued_authorized: bool = False, source_snapshot: str = '{"_synthetic":true}'
+    tmp_path: Path, *, queued_authorized: bool = False, source_snapshot: str = '{"_synthetic":true}',
+    source_type: str = "upload",
 ):
     database = tmp_path / "review.sqlite"
     connection = connect(database)
@@ -56,7 +57,7 @@ def _fixture(
     original_bytes = b"synthetic-original"
     asset_hash = sha256_hex(original_bytes)
     asset = MediaAsset(
-        "asset-synthetic", "upload", "synthetic-source", "r1", asset_hash,
+        "asset-synthetic", source_type, "synthetic-source", "r1", asset_hash,
         "originals/synthetic.jpg", '{"_synthetic":true}', 1,
     )
     variant_a = _variant("variant-a", asset.id, b"synthetic-variant-a", VariantQcStatus.PASS)
