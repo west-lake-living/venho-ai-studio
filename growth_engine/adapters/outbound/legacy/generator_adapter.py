@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from zoneinfo import ZoneInfo
 
 import yaml
 from PIL import Image
@@ -26,6 +27,7 @@ from growth_engine.adapters.outbound.media.local_legacy_image_library import (
     LocalLegacyImage,
     LocalLegacyImageLibrary,
 )
+from growth_engine.domain.content.caption_checks import topic_fits_weekday
 from growth_orchestrator.application.image_options import (
     alternate_scenario,
     library_photo_path,
@@ -225,15 +227,23 @@ class LegacyGeneratorAdapter:
         requested = str(request.lane).lower()
         if _LANE_ALIASES.get(requested, requested) not in lanes:
             lane_keys += sorted(key for key, value in lanes.items() if key != lane_key and value.get("topics"))
+        unused_by_lane = {}
         for key in lane_keys:
             pillar = str(lanes[key].get("id") or key)
             # Callers exclude topic keys; plain topic text is accepted too.
-            unused = [
+            unused_by_lane[key] = [
                 topic for topic in self._lane_topics(lanes[key])
                 if topic.casefold() not in recent and _topic_key(pillar, topic).casefold() not in recent
             ]
-            if unused:
-                return key, unused[_stable_index(request.slot_id, len(unused))]
+        # "New week" and weekend topics wait for a matching day while others remain.
+        for day_bound in (True, False):
+            for key in lane_keys:
+                usable = [
+                    topic for topic in unused_by_lane[key]
+                    if not day_bound or topic_fits_weekday(topic, request.at_ms)
+                ]
+                if usable:
+                    return key, usable[_stable_index(request.slot_id, len(usable))]
         topics = self._lane_topics(lanes[lane_key])
         if not topics:
             raise ValueError(f"Lane has no topic candidates: {lanes[lane_key].get('id', 'unknown')}")
@@ -291,7 +301,8 @@ class LegacyGeneratorAdapter:
         return (
             f"Create a Facebook post about '{content_request.topic}' for {content_request.target_audience}. "
             f"Content pillar: {content_request.content_pillar}. Tone: {content_request.tone}. "
-            f"Length: medium. CTA type: {content_request.cta_type}."
+            f"Length: medium. CTA type: {content_request.cta_type}. "
+            f"{_publish_day_rule(request.at_ms)}"
         )
 
     def _image_options(
@@ -611,6 +622,16 @@ def _safe_error_code(error: Exception) -> str:
     if isinstance(code, str) and code.startswith("ERR_"):
         return code[:96]
     return f"ERR_GC2_IMAGE_{type(error).__name__.upper()[:48]}"
+
+
+def _publish_day_rule(at_ms: int) -> str:
+    published = datetime.fromtimestamp(at_ms / 1000, tz=timezone.utc).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
+    return (
+        f"The post is published on {published:%A %d %B %Y} at {published:%H:%M} Hanoi time; "
+        "any mention of the week, weekend or a date must fit that day. "
+        "Visual facts about what a photo does not show (for example no furniture or seating) are image "
+        "rules: never state them as facts about the place, and do not describe weather as observed."
+    )
 
 
 def _stable_index(key: str, size: int) -> int:

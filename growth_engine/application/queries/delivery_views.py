@@ -9,6 +9,15 @@ from growth_engine.domain.media.asset import MediaVariant
 
 
 @dataclass(frozen=True)
+class ReviewImageOption:
+    asset_id: str
+    variant_id: str
+    sha256: str
+    label: str
+    qc_status: str
+
+
+@dataclass(frozen=True)
 class ReviewSnapshotData:
     delivery: Delivery
     revision: DeliveryRevision | None
@@ -20,6 +29,8 @@ class ReviewSnapshotData:
     variant: MediaVariant | None
     action_context: Mapping[str, object]
     image_label: str | None = None
+    image_options: tuple[ReviewImageOption, ...] = ()
+    pending_revision_job_id: str | None = None
 
 
 class ReviewDataReader(Protocol):

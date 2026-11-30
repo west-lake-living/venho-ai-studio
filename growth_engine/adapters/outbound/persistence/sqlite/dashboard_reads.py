@@ -400,6 +400,20 @@ class SqliteDashboardReads:
                    ORDER BY r.created_at DESC LIMIT 1""",
                 (sha256,),
             ).fetchone()
+            if row is None:
+                # An alternative image the reviewer may pick for a post still being worked on.
+                row = tx.connection.execute(
+                    """SELECT v.object_key, v.mime, v.byte_size, v.sha256
+                       FROM media_variants v
+                       WHERE v.sha256=? AND v.qc_status IN ('PASS','REVIEW') AND EXISTS (
+                         SELECT 1 FROM deliveries d
+                         JOIN content_packages p ON p.id=d.package_id
+                         JOIN json_each(p.source_snapshot_json,'$.images') i
+                         WHERE d.active=1 AND d.state IN ('IN_REVIEW','APPROVED')
+                           AND json_extract(i.value,'$.asset_id')=v.asset_id)
+                       ORDER BY v.created_at DESC LIMIT 1""",
+                    (sha256,),
+                ).fetchone()
         if row is None:
             return None
         with self._media_store.open(row["object_key"]) as stream:

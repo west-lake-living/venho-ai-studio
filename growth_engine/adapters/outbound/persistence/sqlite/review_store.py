@@ -8,7 +8,7 @@ from typing import Any
 
 from growth_engine.application.errors import Conflict, NotFound, PreconditionFailed
 from growth_engine.application.ports.clock import IdGenerator
-from growth_engine.application.queries.delivery_views import ReviewSnapshotData
+from growth_engine.application.queries.delivery_views import ReviewImageOption, ReviewSnapshotData
 from growth_engine.application.review.create_revision import RevisionContext, RevisionDraft, RevisionWrite
 from growth_engine.domain.delivery.approval import ApprovalDecision, ApprovalType
 from growth_engine.domain.delivery.delivery import Delivery
@@ -18,6 +18,10 @@ from growth_engine.domain.media.asset import MediaVariant, VariantQcStatus
 from growth_engine.domain.media.qc import QcDecision, QcReport
 from growth_engine.domain.kernel.hashing import canonical_json_bytes, sha256_hex
 from growth_engine.adapters.outbound.persistence.sqlite.repositories.jobs import JobRecord
+from growth_engine.adapters.outbound.persistence.sqlite.revision_requests import (
+    package_images,
+    pending_revision_job,
+)
 
 
 _LIVE_EXECUTIONS = ("AUTHORIZED", "REPORTED", "UNKNOWN")
@@ -300,7 +304,7 @@ class SqliteReviewStore:
                             AND e.state IN ('AUTHORIZED','REPORTED','UNKNOWN')) AS live_execution,
                           (SELECT oc.state FROM outbox_commands oc WHERE oc.delivery_id=d.id
                             ORDER BY oc.created_at DESC LIMIT 1) AS latest_command_state,
-                          p.fact_snapshot_hash
+                          p.fact_snapshot_hash, p.source_snapshot_json
                    FROM deliveries d JOIN channels c ON c.id=d.channel_id
                    JOIN slot_targets st ON st.id=d.target_id AND st.channel_id=d.channel_id
                    JOIN slots s ON s.id=st.slot_id JOIN content_packages p ON p.id=d.package_id
@@ -361,7 +365,37 @@ class SqliteReviewStore:
                 variant=variant,
                 action_context=action_context,
                 image_label=_asset_label(row["asset_metadata_json"]),
+                image_options=_image_options(tx.connection, row["source_snapshot_json"], variant),
+                pending_revision_job_id=pending_revision_job(tx.connection, delivery_id),
             )
+
+
+def _image_options(
+    connection: Any, source_snapshot_json: str, current: MediaVariant | None
+) -> tuple[ReviewImageOption, ...]:
+    """Checked images drafted for this post, in the format its channel publishes."""
+    if current is None:
+        return ()
+    options: list[ReviewImageOption] = []
+    for image in package_images(source_snapshot_json):
+        row = connection.execute(
+            """SELECT id, sha256, qc_status FROM media_variants
+               WHERE asset_id=? AND transform_version=? AND qc_status IN ('PASS','REVIEW')
+               ORDER BY id=? DESC, created_at DESC LIMIT 1""",
+            (image["asset_id"], current.transform_version, current.id),
+        ).fetchone()
+        if row is not None:
+            options.append(ReviewImageOption(
+                asset_id=image["asset_id"], variant_id=row["id"], sha256=row["sha256"],
+                label="Ảnh AI" if image.get("source_type") == "ai_generated" else "Ảnh thật",
+                qc_status=row["qc_status"],
+            ))
+    if all(option.variant_id != current.id for option in options):
+        options.append(ReviewImageOption(
+            asset_id=current.asset_id, variant_id=current.id, sha256=current.sha256,
+            label="Ảnh đang dùng", qc_status=current.qc_status.value,
+        ))
+    return tuple(options)
 
 
 def _asset_label(raw: str | None) -> str | None:

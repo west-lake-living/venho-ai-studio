@@ -33,7 +33,7 @@ class DashboardApi:
         slot_views: Any,
         incident_views: Any,
         review_snapshot: Any,
-        create_revision: Any,
+        request_revision: Any,
         reschedule_slot: Any,
         approve_group: Any,
         reject_revision: Any,
@@ -48,7 +48,7 @@ class DashboardApi:
         self._slot_views = slot_views
         self._incident_views = incident_views
         self._review_snapshot = review_snapshot
-        self._create_revision_uc = create_revision
+        self._request_revision = request_revision
         self._reschedule_slot = reschedule_slot
         self._approve_group = approve_group
         self._reject_revision = reject_revision
@@ -101,6 +101,9 @@ class DashboardApi:
                 "preview_sha256": snapshot.preview_sha256,
                 "image_label": snapshot.image_label,
                 "allowed_actions": list(snapshot.allowed_actions),
+                "image_options": list(snapshot.image_options),
+                "caption_warnings": list(snapshot.caption_warnings),
+                "pending_revision_job_id": snapshot.pending_revision_job_id,
             }
         if operation == "job.get":
             job = self._reads.job(_required_string(payload, "job_id"))
@@ -129,7 +132,7 @@ class DashboardApi:
         if operation == "slot.reschedule":
             return self._reschedule(payload, actor, correlation_id, if_match)
         if operation == "delivery.revision.create":
-            return self._handle_create_revision(payload, actor, if_match)
+            return self._handle_create_revision(payload, actor, if_match, idempotency_key)
         if operation == "approval.batch":
             return self._approve(payload, actor, idempotency_key)
         if operation == "delivery.reject":
@@ -269,25 +272,29 @@ class DashboardApi:
         }
 
     def _handle_create_revision(
-        self, payload: dict[str, object], actor: str, if_match: str | None
+        self, payload: dict[str, object], actor: str, if_match: str | None, idempotency_key: str | None
     ) -> dict[str, object]:
         delivery_id = _required_string(payload, "delivery_id")
         expected = self._check_version("delivery", delivery_id, if_match)
-        result = self._create_revision_uc.execute(
+        if not idempotency_key:
+            raise ValueError("Idempotency-Key is required")
+        result = self._request_revision.execute(
             delivery_id,
             expected_row_version=expected,
-            draft=RevisionDraft(
-                caption=_optional_string(payload.get("caption")),
-                variant_id=_optional_string(payload.get("variant_id")),
-            ),
+            caption=_optional_string(payload.get("caption")),
+            variant_id=_optional_string(payload.get("variant_id")),
+            asset_id=_optional_string(payload.get("asset_id")),
             actor=actor,
+            idempotency_key=idempotency_key,
         )
         return {
             "delivery_id": result.delivery_id,
-            "revision_id": result.revision.payload["revision_id"],
-            "payload_hash": result.revision.payload_hash,
-            "state": result.delivery_state.value,
+            "revision_id": result.revision_id,
+            "payload_hash": result.payload_hash,
+            "state": result.state,
             "row_version": result.row_version,
+            "qc_pending": result.job_id is not None,
+            "job_id": result.job_id,
         }
 
     def _approve(

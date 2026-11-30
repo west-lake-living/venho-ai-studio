@@ -289,6 +289,17 @@
       "MutationRequest": {
         "additionalProperties": false,
         "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
           "caption": {
             "anyOf": [
               {

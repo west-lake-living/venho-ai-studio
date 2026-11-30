@@ -291,3 +291,24 @@ def test_generic_slot_moves_lane_when_exhausted_but_named_lane_does_not():
     assert adapter._lane_topic(_topic_request("monday", used), _LANES, "monday")[0] == "monday"
     provided = _topic_request("regular", used, topic="chu de rieng")
     assert adapter._lane_topic(provided, _LANES, "monday") == ("monday", "chu de rieng")
+
+
+def test_day_bound_topics_wait_for_a_matching_day():
+    adapter = LegacyGeneratorAdapter(repo_root=REPO_ROOT, generator_fn=FakeTextProvider(), image_provider=FakeImageProvider(b""))
+    lanes = {"monday": {"id": "west_lake_life", "topics": ["Chào tuần mới", "ho tay"]}}
+    friday = int(datetime(2026, 12, 11, 2, tzinfo=timezone.utc).timestamp() * 1000)
+
+    def request(recent):
+        base = _topic_request("regular", recent)
+        return DraftRequest(base.project_id, base.slot_id, base.lane, friday, base.facts)
+
+    assert adapter._lane_topic(request([]), lanes, "monday") == ("monday", "ho tay")
+    # Nothing else left: a drafted post a person can reject beats an empty slot.
+    assert adapter._lane_topic(request(["ho tay"]), lanes, "monday") == ("monday", "Chào tuần mới")
+
+
+def test_brief_names_the_publish_day_in_hanoi_time():
+    from growth_engine.adapters.outbound.legacy.generator_adapter import _publish_day_rule
+
+    late_utc = int(datetime(2026, 12, 10, 20, tzinfo=timezone.utc).timestamp() * 1000)
+    assert "Friday 11 December 2026 at 03:00 Hanoi time" in _publish_day_rule(late_utc)

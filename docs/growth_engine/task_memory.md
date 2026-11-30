@@ -34,3 +34,5 @@
 
 ### 2026-11-30 — Harry reviews upcoming posts on Mondays
 - From 30/11/2026 Harry approves future posts every Monday, never on Sunday. A Monday session must also cover the following Monday's 09:00 post, which publishes before that day's review.
+
+- 2026-11-30: `delivery.reject` is not a discard: the state machine keeps the post IN_REVIEW (D04), and nothing consumes `revise`/`new_topic` jobs (NEW_TOPIC would leave an empty DRAFT). To drop a post, use `cancel`; the slot is not refilled.

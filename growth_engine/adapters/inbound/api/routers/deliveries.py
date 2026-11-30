@@ -15,6 +15,7 @@ class MutationRequest(BaseModel):
     replace_mode: StrictStr | None = None
     caption: StrictStr | None = None
     variant_id: StrictStr | None = None
+    asset_id: StrictStr | None = None
     rotation_degrees: int | None = None
     revision_id: StrictStr | None = None
     evidence: dict[str, object] | None = None

@@ -1154,6 +1154,14 @@ def build_container(
         preview_url_builder=lambda sha: f"/api/growth/v2/assets/preview/{sha}",
     )
     create_revision = create_revision_adapter.CreateRevision(review_store, clock, ids)
+    request_revision = import_module("growth_engine.application.review.request_revision").RequestRevision(
+        import_module(
+            "growth_engine.adapters.outbound.persistence.sqlite.revision_requests"
+        ).SqliteRevisionRequestStore(uow_factory),
+        create_revision,
+        clock,
+        ids,
+    )
     controls = controls_adapter.ControlsUseCase(
         uow_factory, clock, ids, environment=channel_environment
     )
@@ -1171,7 +1179,7 @@ def build_container(
         slot_views=slot_views,
         incident_views=incident_views,
         review_snapshot=review_snapshot,
-        create_revision=create_revision,
+        request_revision=request_revision,
         reschedule_slot=reschedule_slot,
         approve_group=approve_group,
         reject_revision=reject_revision,

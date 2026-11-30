@@ -25,7 +25,9 @@ from growth_engine.domain.scheduling.slot import Slot, SlotTarget
 from tests.growth_engine.support.fakes import FakeClock, SeqIds
 
 
-def _fixture(tmp_path: Path, *, queued_authorized: bool = False):
+def _fixture(
+    tmp_path: Path, *, queued_authorized: bool = False, source_snapshot: str = '{"_synthetic":true}'
+):
     database = tmp_path / "review.sqlite"
     connection = connect(database)
     try:
@@ -49,7 +51,7 @@ def _fixture(tmp_path: Path, *, queued_authorized: bool = False):
     facts_hash = sha256_hex(b"{}")
     package = ContentPackage(
         "package-synthetic", slot.id, "topic-synthetic", "west_lake_life", "regular",
-        '{"_synthetic":true}', "{}", facts_hash, "synthetic-v1", 1,
+        source_snapshot, "{}", facts_hash, "synthetic-v1", 1,
     )
     original_bytes = b"synthetic-original"
     asset_hash = sha256_hex(original_bytes)

@@ -5,6 +5,7 @@ from typing import Callable
 
 from growth_engine.application.errors import Conflict, NotFound
 from growth_engine.application.queries.delivery_views import ReviewDataReader
+from growth_engine.domain.content.caption_checks import caption_warnings
 from growth_engine.domain.delivery.allowed_actions import allowed_actions
 
 
@@ -26,6 +27,9 @@ class ReviewSnapshot:
     preview_sha256: str | None
     image_label: str | None
     allowed_actions: tuple[dict[str, object], ...]
+    image_options: tuple[dict[str, object], ...] = ()
+    caption_warnings: tuple[str, ...] = ()
+    pending_revision_job_id: str | None = None
 
 
 class BuildReviewSnapshot:
@@ -92,6 +96,20 @@ class BuildReviewSnapshot:
             preview_sha256=preview_sha256,
             image_label=data.image_label,
             allowed_actions=actions,
+            image_options=tuple(
+                {
+                    "asset_id": option.asset_id,
+                    "variant_id": option.variant_id,
+                    "label": option.label,
+                    "qc_status": option.qc_status,
+                    "sha256": option.sha256,
+                    "preview_url": self._preview_url_builder(option.sha256),
+                    "selected": data.variant is not None and option.variant_id == data.variant.id,
+                }
+                for option in data.image_options
+            ),
+            caption_warnings=() if caption is None else caption_warnings(caption, data.scheduled_at_ms),
+            pending_revision_job_id=data.pending_revision_job_id,
         )
 
 

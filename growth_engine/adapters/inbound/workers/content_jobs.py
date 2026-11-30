@@ -14,9 +14,12 @@ from growth_engine.application.content.run_lanes import LanePackageFactory
 from growth_engine.application.dto import FactSnapshot
 from growth_engine.application.media.evaluate_qc import EvaluateQc, QcPaidCallUnknown
 from growth_engine.application.media.prepare_variant import PrepareVariant
+from growth_engine.application.errors import Conflict, PreconditionFailed
 from growth_engine.application.review.create_revision import CreateRevision, RevisionDraft
+from growth_engine.application.review.request_revision import EDITABLE_STATES
 from growth_engine.application.scheduling.reserve_target import ReserveTarget, TargetAlreadyReserved
 from growth_engine.domain.delivery.states import DeliveryState
+from growth_engine.domain.kernel.errors import DomainError, ErrorCode
 from growth_engine.domain.media.media_policy import FACEBOOK_PHOTO_V1, INSTAGRAM_PHOTO_V1
 
 
@@ -101,6 +104,8 @@ class ContentJobsWorker:
                     self._prepare(payload)
                 elif kind == "assemble_revision":
                     self._assemble(payload)
+                elif kind == "revise_revision":
+                    self._revise(payload)
                 else:
                     raise ValueError("unsupported content job kind")
             except _WaitingForContentDependency as error:
@@ -139,9 +144,9 @@ class ContentJobsWorker:
         with self._uow_factory().begin_immediate() as tx:
             rows = tx.connection.execute(
                 """SELECT id, kind, state, run_at, lease_until, payload_json
-                   FROM jobs WHERE lane='jobs' AND kind IN ('generate_slot','prepare_variant','assemble_revision')
+                   FROM jobs WHERE lane='jobs' AND kind IN ('generate_slot','prepare_variant','assemble_revision','revise_revision')
                      AND run_at<=? AND (state='PENDING' OR (state='RUNNING' AND lease_until<=?))
-                   ORDER BY CASE kind WHEN 'generate_slot' THEN 0 WHEN 'prepare_variant' THEN 1 ELSE 2 END,
+                   ORDER BY CASE kind WHEN 'revise_revision' THEN -1 WHEN 'generate_slot' THEN 0 WHEN 'prepare_variant' THEN 1 ELSE 2 END,
                             run_at, created_at, id LIMIT 100""",
                 (now_ms, now_ms),
             ).fetchall()
@@ -387,6 +392,63 @@ class ContentJobsWorker:
             actor="growth-engine-jobs",
         )
 
+    def _revise(self, payload: Mapping[str, object]) -> None:
+        """Check a reviewer's edited caption or image, then save it as a new revision."""
+        delivery_id = _required(payload, "delivery_id")
+        caption = _required(payload, "caption")
+        asset_id = _required(payload, "asset_id")
+        with self._uow_factory().read_only() as tx:
+            row = tx.connection.execute(
+                """SELECT d.state, d.row_version, r.caption AS current_caption, r.deadline_at,
+                          r.variant_id AS current_variant_id, v.asset_id AS current_asset_id, p.fact_snapshot_json, p.fact_snapshot_hash,
+                          p.source_snapshot_json, c.platform, c.project_id
+                   FROM deliveries d JOIN content_packages p ON p.id=d.package_id
+                   JOIN channels c ON c.id=d.channel_id
+                   JOIN delivery_revisions r ON r.id=d.current_revision_id AND r.delivery_id=d.id
+                   JOIN media_variants v ON v.id=r.variant_id
+                   WHERE d.id=? AND c.environment=?""",
+                (delivery_id, self._environment),
+            ).fetchone()
+        if row is None:
+            raise ValueError("revision edit delivery is missing")
+        if row["current_caption"] == caption and row["current_asset_id"] == asset_id:
+            return  # a previous attempt saved the revision before losing its lease
+        if int(row["row_version"]) != payload.get("expected_row_version"):
+            raise PreconditionFailed("Bài đã thay đổi trong lúc kiểm tra; hãy mở lại bản xem trước.")
+        if DeliveryState(str(row["state"])) not in EDITABLE_STATES:
+            raise Conflict("Trạng thái bài không còn cho phép sửa.")
+        if self._clock.now_ms() >= int(row["deadline_at"]):
+            raise DomainError(ErrorCode.DEADLINE_PASSED, "Bài đã quá giờ đăng.")
+
+        variant_id = str(row["current_variant_id"])
+        if asset_id != row["current_asset_id"]:
+            profile = INSTAGRAM_PHOTO_V1 if str(row["platform"]) == "instagram" else FACEBOOK_PHOTO_V1
+            self._prepare({"asset_id": asset_id, "media_profile": profile.name})
+            with self._uow_factory().read_only() as tx:
+                variant = tx.connection.execute(
+                    """SELECT id FROM media_variants WHERE asset_id=? AND transform_version=?
+                       ORDER BY created_at DESC LIMIT 1""",
+                    (asset_id, self._transform_version_for_profile(profile)),
+                ).fetchone()
+            if variant is None:
+                raise ValueError("edited image could not be prepared")
+            variant_id = str(variant["id"])
+        report = self._evaluate_qc.execute(
+            variant_id=variant_id,
+            caption=caption,
+            facts=FactSnapshot(json.loads(str(row["fact_snapshot_json"])), str(row["fact_snapshot_hash"])),
+            project=str(row["project_id"]),
+            subject=_edit_subject(str(row["source_snapshot_json"]), asset_id),
+        )
+        if report.decision.value == "FAIL":
+            raise DomainError(ErrorCode.QC_FAILED, "Ảnh không đạt kiểm tra chất lượng; bản sửa chưa được lưu.")
+        self._create_revision.execute(
+            delivery_id,
+            expected_row_version=int(row["row_version"]),
+            draft=RevisionDraft(caption=caption, variant_id=variant_id),
+            actor=_required(payload, "actor"),
+        )
+
     def _complete(self, job_id: str, token: str, state: str, error: str | None) -> None:
         now_ms = self._clock.now_ms()
         with self._uow_factory().begin_immediate() as tx:
@@ -471,6 +533,13 @@ def _qc_subject(provenance: object) -> str:
         if match is not None:
             return f"lake_view_room_{match.group(1)}"
     return subject
+
+
+def _edit_subject(source_snapshot_json: str, asset_id: str) -> str:
+    """An uploaded image is checked against the subject the post was planned for."""
+    images = [item for item in json.loads(source_snapshot_json).get("images", []) if isinstance(item, dict)]
+    chosen = next((item for item in images if item.get("asset_id") == asset_id), images[0] if images else {})
+    return _qc_subject(chosen.get("provenance"))
 
 
 def _select_option(candidates: Mapping[str, tuple[Any, Any]]) -> str | None:
