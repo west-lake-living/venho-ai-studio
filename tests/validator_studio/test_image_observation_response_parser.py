@@ -68,6 +68,40 @@ def test_missing_required_field_fails_with_field_name() -> None:
         parse_image_observation_response({"dna_matches": [{"match_state": "match"}]})
 
 
+def test_evidence_on_forbidden_and_imperfection_is_dropped_not_rejected() -> None:
+    # Regression 27/11 and 29/11/2026: the model copies the dna_matches evidence field onto these rows.
+    payload = _variant_observation()
+    payload["forbidden"][0]["evidence"] = "no logo visible"
+    payload["allowed_imperfections"] = [{"item": "haze", "present": True, "evidence": "soft horizon"}]
+
+    result = parse_image_observation_response(payload)
+
+    assert result.forbidden[0].violated is False
+    assert "evidence" not in result.forbidden[0].model_dump()
+    assert result.allowed_imperfections[0].present is True
+
+
+def test_evidence_does_not_change_a_forbidden_violation() -> None:
+    payload = _variant_observation()
+    payload["forbidden"][0].update(violated=True, evidence="logo top left")
+    assert parse_image_observation_response(payload).forbidden[0].violated is True
+
+
+@pytest.mark.parametrize("section", ["forbidden", "allowed_imperfections"])
+def test_other_unknown_fields_are_still_rejected(section: str) -> None:
+    payload = _variant_observation()
+    payload[section] = [{"rule" if section == "forbidden" else "item": "x", "surprise": 1}]
+    with pytest.raises(ObservationSchemaError, match="surprise: unknown field"):
+        parse_image_observation_response(payload)
+
+
+def test_scoring_field_inside_evidence_is_still_rejected() -> None:
+    payload = _variant_observation()
+    payload["forbidden"][0]["evidence"] = {"score": 99}
+    with pytest.raises(ObservationSchemaError, match="scoring fields"):
+        parse_image_observation_response(payload)
+
+
 def test_invalid_confidence_fails_with_field_and_reason_without_guessing() -> None:
     payload = {"dna_matches": [{"key": "window_frame", "match_state": "match", "confidence": "high"}]}
     with pytest.raises(ObservationSchemaError, match=r"field \$\.dna_matches\[0\]\.confidence: expected a number"):

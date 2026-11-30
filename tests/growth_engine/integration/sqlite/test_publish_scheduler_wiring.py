@@ -757,6 +757,139 @@ def test_sqlite_receipt_timeout_marks_unknown_once(tmp_path: Path) -> None:
     assert incidents == 1
 
 
+@pytest.mark.parametrize(
+    ("variant_qc", "claimed"),
+    [
+        (VariantQcStatus.PASS, 1),
+        (VariantQcStatus.REVIEW, 1),
+        (VariantQcStatus.PENDING, 0),
+        (VariantQcStatus.FAIL, 0),
+        (VariantQcStatus.QUARANTINED, 0),
+    ],
+)
+def test_dispatch_claims_only_reviewable_media(
+    tmp_path: Path, variant_qc: VariantQcStatus, claimed: int,
+) -> None:
+    settings = Settings(
+        env="test",
+        db_path=str(tmp_path / "dispatch-qc.db"),
+        media_root=str(tmp_path / "media"),
+        public_base_url="https://growth.example.test",
+        capability_keys="qc:" + base64.urlsafe_b64encode(b"q" * 32).decode().rstrip("="),
+        make_webhook_urls={"PAGE_A": "https://hooks.example.test/route"},
+    )
+    container = build_container(settings)
+    container.migration_service.run(Path(settings.db_path), check=False)
+    _seed_approved_delivery(container.uow_factory, deadline_at_ms=1_000_000, variant_qc=variant_qc)
+    container.enqueue_due.execute(2_000)
+
+    leases = container.dispatch_store.claim_due(
+        2_000, 10, owner="qc-worker", lease_ms=30_000, policy=container.publishing_policy
+    )
+
+    assert len(leases) == claimed
+
+
+def test_approved_review_media_reaches_make_media_fetch_and_grant(tmp_path: Path) -> None:
+    """Regression 27/11/2026: Approve accepted REVIEW but dispatch and media fetch required PASS."""
+    from growth_engine.application.publishing.dispatch_outbox import (
+        DispatchTransportResult,
+        TransportDisposition,
+    )
+
+    bearer = "synthetic-review-bearer"
+    now_ms = time.time_ns() // 1_000_000
+    settings = Settings(
+        env="test",
+        db_path=str(tmp_path / "review-e2e.db"),
+        media_root=str(tmp_path / "media"),
+        public_base_url="https://growth.example.test",
+        capability_keys="review:" + base64.urlsafe_b64encode(b"v" * 32).decode().rstrip("="),
+        service_tokens=f"make-fb-hanoi:{hashlib.sha256(bearer.encode()).hexdigest()}",
+        make_webhook_urls={"PAGE_A": "https://hooks.example.test/route"},
+    )
+    container = build_container(settings)
+    container.migration_service.run(Path(settings.db_path), check=False)
+    _seed_approved_delivery(
+        container.uow_factory,
+        deadline_at_ms=now_ms + 600_000,
+        media_root=Path(settings.media_root),
+        variant_qc=VariantQcStatus.REVIEW,
+        qc_decision=QcDecision.REVIEW,
+    )
+
+    class FakeMake:
+        envelopes: list = []
+
+        def deliver(self, route_ref, envelope):
+            self.envelopes.append(envelope)
+            return DispatchTransportResult(TransportDisposition.ACK, status=200)
+
+    make = FakeMake()
+    make.envelopes = []
+    container.dispatch_outbox._transport = make
+    assert container.enqueue_due.execute(now_ms).enqueued_delivery_ids == ("delivery-sqlite",)
+    assert len(container.dispatch_outbox.execute(now_ms).acked_command_ids) == 1
+    (envelope,) = make.envelopes
+
+    client = TestClient(create_app(container))
+    media = client.get(envelope["media_url"].removeprefix(settings.public_base_url))
+    assert media.status_code == 200, media.text
+    assert media.content == b"synthetic image bytes"
+    grant = client.post(
+        "/internal/growth/v2/executions/authorize",
+        headers={"Authorization": f"Bearer {bearer}"},
+        json={
+            "schema_version": "growth.authorize.v2",
+            "command_token": envelope["command_token"],
+            "payload_hash": envelope["payload_hash"],
+            "media_report": {"http_status": 200, "content_type": "image/jpeg"},
+        },
+    )
+    assert grant.status_code == 200, grant.text
+    assert grant.json()["execute"] is True
+
+
+@pytest.mark.parametrize(
+    ("state", "reason"),
+    [
+        ("DRAFT", "chưa tạo xong bản duyệt"),
+        ("IN_REVIEW", "chưa được duyệt"),
+        ("APPROVED", "chưa vào hàng đợi đăng"),
+        ("QUEUED", "chưa được cấp quyền đăng"),
+        ("BLOCKED", "bị chặn"),
+    ],
+)
+def test_every_expired_delivery_notifies_once_with_its_reason(
+    tmp_path: Path, state: str, reason: str,
+) -> None:
+    settings = Settings(
+        env="test",
+        db_path=str(tmp_path / "expired-notice.db"),
+        media_root=str(tmp_path / "media"),
+        capability_keys="notice:" + base64.urlsafe_b64encode(b"n" * 32).decode().rstrip("="),
+    )
+    container = build_container(settings)
+    container.migration_service.run(Path(settings.db_path), check=False)
+    _seed_approved_delivery(container.uow_factory)
+    with container.uow_factory().begin_immediate() as tx:
+        tx.connection.execute("UPDATE deliveries SET state=? WHERE id='delivery-sqlite'", (state,))
+
+    assert container.expire_overdue.execute(10_001).expired_delivery_ids == ("delivery-sqlite",)
+    container.expire_overdue.execute(10_002)
+
+    with container.uow_factory().read_only() as tx:
+        rows = tx.connection.execute(
+            "SELECT payload_json FROM jobs WHERE kind='notify' "
+            "AND business_key='delivery-expired:delivery-sqlite'"
+        ).fetchall()
+    assert len(rows) == 1
+    message = __import__("json").loads(rows[0]["payload_json"])["message"]
+    assert reason in message
+    assert "04/11 09:00" in message
+    assert "fb_hanoi" in message
+
+
 def _make_authorized_container(
     tmp_path: Path,
     *,
@@ -871,6 +1004,8 @@ def _seed_approved_delivery(
     platform: ChannelPlatform = ChannelPlatform.FACEBOOK,
     remote_account_id: str = "synthetic-page",
     route_ref: str = "GE_MAKE_WEBHOOK_URL_PAGE_A",
+    variant_qc: VariantQcStatus = VariantQcStatus.PASS,
+    qc_decision: QcDecision = QcDecision.PASS,
 ) -> None:
     media_bytes = b"synthetic image bytes"
     media_sha = hashlib.sha256(media_bytes).hexdigest()
@@ -934,8 +1069,8 @@ def _seed_approved_delivery(
         width=1080,
         height=1350,
         mime="image/jpeg",
-        byte_size=1024,
-        qc_status=VariantQcStatus.PASS,
+        byte_size=len(media_bytes),
+        qc_status=variant_qc,
         created_at_ms=1,
     )
     qc = QcReport(
@@ -944,8 +1079,8 @@ def _seed_approved_delivery(
         caption_hash=hashlib.sha256(b"Synthetic approved caption").hexdigest(),
         ruleset_hash="e" * 64,
         fact_snapshot_hash=package.fact_snapshot_hash,
-        decision=QcDecision.PASS,
-        coverage_gaps=(),
+        decision=qc_decision,
+        coverage_gaps=("technical_quality_detector_unverified",) if qc_decision is QcDecision.REVIEW else (),
         result_json='{"_synthetic":true}',
         created_at_ms=1,
     )

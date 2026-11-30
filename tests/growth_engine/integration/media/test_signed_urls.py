@@ -90,6 +90,37 @@ def test_invalid_signed_media_requests_return_403_json(
 
 
 @pytest.mark.parametrize(
+    ("variant_qc", "decision", "status"),
+    [
+        ("PASS", "PASS", 200),
+        ("REVIEW", "REVIEW", 200),
+        ("QUARANTINED", "REVIEW", 403),
+        ("FAIL", "REVIEW", 403),
+        ("PENDING", "REVIEW", 403),
+        ("REVIEW", "FAIL", 403),
+    ],
+)
+def test_media_fetch_follows_approval_qc_policy(
+    tmp_path: Path, variant_qc: str, decision: str, status: int,
+) -> None:
+    database_path = tmp_path / "growth.db"
+    settings = Settings(
+        env="test", db_path=str(database_path), media_root=str(tmp_path / "media"),
+        public_base_url="https://media.example.test", capability_keys=_KEY_CONFIG, service_tokens="",
+    )
+    container = build_container(settings)
+    container.migration_service.run(database_path, check=False)
+    _seed_approved_command(database_path, settings.media_root, variant_qc=variant_qc, decision=decision)
+    app = create_app(container)
+    app.state.media_clock = _FixedClock()
+    issuer = SignedMediaUrlIssuer(settings.public_base_url, settings.capability_keys)
+
+    response = TestClient(app).get(issuer.media_url(_POST_SHA, "command-1", _MEDIA_EXPIRY_MS))
+
+    assert response.status_code == status
+
+
+@pytest.mark.parametrize(
     ("method", "path", "status"),
     [("GET", "/media/publish", 403), ("POST", "/media/publish/not-an-image.jpg", 405)],
 )
@@ -123,7 +154,9 @@ def test_unhandled_media_error_response_is_not_cached() -> None:
     assert response.headers["cache-control"] == "private, no-store"
 
 
-def _seed_approved_command(database_path: Path, media_root: str) -> None:
+def _seed_approved_command(
+    database_path: Path, media_root: str, *, variant_qc: str = "PASS", decision: str = "PASS",
+) -> None:
     store = LocalMediaStore(Path(media_root))
     object_key = store.put_variant(_POST_BYTES, _POST_SHA)
     connection = connect(database_path)
@@ -174,15 +207,15 @@ def _seed_approved_command(database_path: Path, media_root: str) -> None:
                (id, asset_id, transform_version, sha256, object_key, width, height, mime,
                 byte_size, qc_status, created_at)
                VALUES ('variant-1', 'asset-1', 'test-profile', ?, ?, 64, 48, 'image/jpeg',
-                       ?, 'PASS', 1)""",
-            (_POST_SHA, object_key, len(_POST_BYTES)),
+                       ?, ?, 1)""",
+            (_POST_SHA, object_key, len(_POST_BYTES), variant_qc),
         )
         connection.execute(
             """INSERT INTO qc_reports
                (id, variant_id, caption_hash, ruleset_hash, fact_snapshot_hash, decision,
                 coverage_gaps_json, result_json, created_at)
-               VALUES ('qc-1', 'variant-1', ?, ?, ?, 'PASS', '[]', '{}', 1)""",
-            ("d" * 64, "e" * 64, "b" * 64),
+               VALUES ('qc-1', 'variant-1', ?, ?, ?, ?, '[]', '{}', 1)""",
+            ("d" * 64, "e" * 64, "b" * 64, decision),
         )
         connection.execute(
             """INSERT INTO deliveries

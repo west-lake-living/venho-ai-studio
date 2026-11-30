@@ -122,10 +122,14 @@ def _normalize_dna_match(item: object, index: int) -> dict[str, Any]:
 def _normalize_forbidden(item: object, index: int) -> dict[str, Any]:
     path = f"$.forbidden[{index}]"
     row = _mapping(item, path)
-    _reject_unknown_fields(row, {"rule", "source", "severity", "violated", "confidence", "reason"}, path)
+    _reject_unknown_fields(
+        row, {"rule", "source", "severity", "violated", "confidence", "reason", "evidence"}, path
+    )
     if "rule" not in row:
         raise ObservationSchemaError(f"field {path}.rule: required field is missing")
     result = dict(row)
+    # The model copies this dna_matches field onto other rows; it never affects the decision.
+    result.pop("evidence", None)
     if "severity" in result:
         result["severity"] = _normalize_enum(result["severity"], Severity, f"{path}.severity")
     if "violated" in result:
@@ -140,10 +144,11 @@ def _normalize_forbidden(item: object, index: int) -> dict[str, Any]:
 def _normalize_allowed_imperfection(item: object, index: int) -> dict[str, Any]:
     path = f"$.allowed_imperfections[{index}]"
     row = _mapping(item, path)
-    _reject_unknown_fields(row, {"item", "present", "reason"}, path)
+    _reject_unknown_fields(row, {"item", "present", "reason", "evidence"}, path)
     if "item" not in row:
         raise ObservationSchemaError(f"field {path}.item: required field is missing")
     result = dict(row)
+    result.pop("evidence", None)
     if "present" in result:
         result["present"] = _normalize_bool(result["present"], f"{path}.present")
     return result

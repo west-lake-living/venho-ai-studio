@@ -79,7 +79,7 @@ class SqliteDispatchStore:
                      )
                      AND ch.environment=? AND ch.enabled=1 AND ch.paused=0
                      AND ch.platform IN ('facebook','instagram') AND cfg.id=r.channel_config_id
-                     AND mv.qc_status='PASS'
+                     AND mv.qc_status IN ('PASS','REVIEW')
                      AND ((c.state IN ('PENDING','ACKED') AND c.next_attempt_at<=?)
                        OR (c.state='DELIVERING' AND c.lease_until<=?))
                      AND (c.state='ACKED' OR c.transport_attempts < ?)

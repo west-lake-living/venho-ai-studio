@@ -26,3 +26,8 @@
 - After both conditions pass, select the nearest cadence slot at least 48 hours later; do not reserve a replacement date in advance.
 - P4 dry run may enable only Hanoi through the audited `--prepare-only` helper under `DISABLED` + global pause. Recurring generation lanes are gated in that state; only the explicitly queued content job runs. Publish dispatch remains fail-closed.
 - Harry selected reuse of the currently running legacy Anthropic/OpenAI providers and keys. The worker wrapper passes only those provider keys to v2; isolated production DB/media/controls/service-token settings remain from the GC2 env. V2 uses its separate monthly budget ledger.
+
+### 2026-11-30 — QC policy must match across every publish gate
+- `REVIEW` is the normal QC outcome in production. Approve, dispatch, signed media and authorize must share the policy `{PASS, REVIEW}`; `FAIL`, `QUARANTINED` and `PENDING` stay blocked. Earlier tests seeded only `PASS`, which hid the mismatch.
+- `claim_due` skips non-matching commands silently: worker task counts and heartbeat look healthy while nothing is sent. Check `transport_attempts` and `executions`.
+- Harry accepted that REVIEW images publish on human approval; the reviewer's eye is the last gate.

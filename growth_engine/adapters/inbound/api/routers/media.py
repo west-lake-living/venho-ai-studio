@@ -103,8 +103,9 @@ def _command_still_references_variant(row: Any, sha256: str, exp_ms: int, now_ms
             row["approval_decision"] == "APPROVE",
             row["variant_sha256"] == sha256,
             row["qc_variant_id"] == row["variant_id"],
-            row["qc_decision"] == "PASS",
-            row["qc_status"] == "PASS",
+            # Same policy as approval and authorize: REVIEW is publishable once a human approved it.
+            row["qc_decision"] in {"PASS", "REVIEW"},
+            row["qc_status"] in {"PASS", "REVIEW"},
             now_ms <= exp_ms <= maximum_expiry_ms,
             now_ms <= maximum_expiry_ms,
         )

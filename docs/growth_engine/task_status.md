@@ -351,3 +351,11 @@ The plan snapshot and code-delta table were refreshed to include the production 
 **Recovery:** `resolve-p4-qc-unknown` validates the exact 2026-11-21 09:00 `fb_hanoi` production DRAFT, JPEG variant, UNKNOWN call and DISABLED+pause controls; on exact `RESOLVE`, it settles the old call, audits the action and requeues one retry under a distinct paid-call key. Replays are idempotent. Additional retry is capped at the existing 400 VND reservation and still subject to monthly budget policy.
 **Gate:** Run production migration 0010 before `deploy-release.sh`; then Harry runs the reviewed command from the runbook and inspects `p4-slot-status`. No server action, provider call, QC retry, approval or publish was performed in this task.
 **Verify:** `tests/growth_engine` → 634 passed, 4 existing warnings; focused Vision/Validator observer tests → 16 passed; `git diff --check` passed.
+
+### GC2 hotfix — REVIEW media, QC evidence field, expiry alerts (2026-11-30)
+**Status:** CODED; awaiting deploy by Harry. Harry approved the scope (errors 1, 2, 3, 5).
+**Observed (read-only, ASUS):** v2 LIVE_MANUAL since 2026-11-26 15:50 ICT, `fb_hanoi` only, zero executions. Slot 27/11: approved, command PENDING at 09:00:18, `transport_attempts=0`, EXPIRED 09:30. Slots 28/11 and 30/11: DRAFT, `ObservationSchemaError ... forbidden[n].evidence: unknown field`. No slot published since legacy 25/11.
+**Root cause:** approval and authorize accept QC `PASS|REVIEW`; `claim_due` and the signed media route required `PASS`. The QC adapter always records `technical_quality_detector_unverified`, so every image is `REVIEW` (0 PASS of 17 variants). Expiry notified only from `APPROVED`.
+**Files:** `repositories/dispatch.py`, `api/routers/media.py`, `validator_studio/observe_adapter.py`, `repositories/publish_scheduler.py`, and their tests.
+**Verify:** 10 new tests failed before and pass after, including approved-REVIEW → fake Make → media fetch → grant. All 14 stored production QC responses parse. Full suite: 2433 passed, 69 failed, all in `legacy_test_baseline.txt`, 0 new.
+**Left:** deploy; first real Make/Facebook run on 02/12 09:00; subject/DNA mismatch on 04/12; 07/12 and 11/12 have a package without a delivery; `cutover-window.sh` dates (`expand`, `resume-three`) have passed.

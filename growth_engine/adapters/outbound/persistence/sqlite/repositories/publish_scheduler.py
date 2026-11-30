@@ -16,6 +16,15 @@ from growth_engine.domain.publishing.command import OutboxCommand
 from growth_engine.domain.publishing.runtime_mode import RuntimeControls
 
 
+_EXPIRED_REASONS = {
+    DeliveryState.DRAFT: "chưa tạo xong bản duyệt (kiểm QC ảnh)",
+    DeliveryState.IN_REVIEW: "chưa được duyệt",
+    DeliveryState.APPROVED: "đã duyệt nhưng chưa vào hàng đợi đăng",
+    DeliveryState.QUEUED: "đã vào hàng đợi nhưng chưa được cấp quyền đăng",
+    DeliveryState.BLOCKED: "bị chặn",
+}
+
+
 class SqlitePublishSchedulerStore:
     """SQLite transaction adapter for enqueue-due and overdue-expiry workflows."""
 
@@ -259,24 +268,35 @@ class SqlitePublishSchedulerTransaction:
             correlation_id=correlation_id,
             created_at_ms=at_ms,
         )
-        if candidate.delivery.state is DeliveryState.APPROVED:
-            dedupe_key = f"delivery-expired:{candidate.delivery.id}"
-            self._uow.jobs.save(JobRecord(
-                id=f"notify:{audit_event_id}",
-                kind="notify",
-                lane="publish",
-                business_key=dedupe_key,
-                payload_json=canonical_json_bytes({
-                    "dedupe_key": dedupe_key,
-                    "message": (
-                        f"Đã quá hạn đăng — delivery {candidate.delivery.id}. "
-                        "Muốn đăng, hãy tạo delivery cho lịch mới và duyệt lại."
-                    ),
-                }).decode("utf-8"),
-                state="PENDING",
-                run_at_ms=at_ms,
-                created_at_ms=at_ms,
-                updated_at_ms=at_ms,
-            ))
+        dedupe_key = f"delivery-expired:{candidate.delivery.id}"
+        slot = connection.execute(
+            """SELECT s.local_date, s.local_time, c.channel_key
+               FROM deliveries d
+               JOIN slot_targets t ON t.id=d.target_id
+               JOIN slots s ON s.id=t.slot_id
+               JOIN channels c ON c.id=d.channel_id
+               WHERE d.id=?""",
+            (candidate.delivery.id,),
+        ).fetchone()
+        _year, month, day = slot["local_date"].split("-")
+        self._uow.jobs.save(JobRecord(
+            id=f"notify:{audit_event_id}",
+            kind="notify",
+            lane="publish",
+            business_key=dedupe_key,
+            payload_json=canonical_json_bytes({
+                "dedupe_key": dedupe_key,
+                "message": (
+                    f"⚠️ Bài {day}/{month} {slot['local_time']} ({slot['channel_key']}) KHÔNG đăng: "
+                    f"{_EXPIRED_REASONS[candidate.delivery.state]}. "
+                    f"Delivery {candidate.delivery.id} đã quá hạn. "
+                    "Muốn đăng, hãy tạo delivery cho lịch mới và duyệt lại."
+                ),
+            }).decode("utf-8"),
+            state="PENDING",
+            run_at_ms=at_ms,
+            created_at_ms=at_ms,
+            updated_at_ms=at_ms,
+        ))
         connection.execute("RELEASE expire_overdue_delivery")
         return True
