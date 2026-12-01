@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
+import unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -28,6 +30,19 @@ _MODEL = "gemini-3.1-flash-lite"
 _TIMEOUT_MS = 60_000
 # Bounds the bill of one call, thinking included; a cut-off reply falls back to curated topics.
 _MAX_OUTPUT_TOKENS = 6_000
+_EXTRA_RULES = """
+
+Thêm:
+- mỗi chủ đề là cụm từ nêu thẳng cảnh hoặc việc, không nhắc lại câu hỏi gốc; các chủ đề không được mở đầu giống nhau
+- ít nhất một nửa số chủ đề gắn với một mục cụ thể trong "seasonal_hooks_this_month", mỗi mục chỉ dùng cho một hoặc hai chủ đề; không tự thêm hoa, lá, thời tiết ngoài danh sách đó
+- đặt chủ đề mạnh nhất, đúng mùa nhất lên đầu
+- viết như người sống ở Tây Hồ kể chuyện, không viết như quảng cáo"""
+# Cheaper models copy the brief's root question into every topic.
+_ECHO = re.compile(r"^sống bên hồ tây(?: hôm nay)?(?: là)?\b[\s:,–-]*", re.IGNORECASE)
+# Things the hotel does not offer (or we may not promise); the prompt alone does not stop them.
+_NOT_OURS = re.compile(
+    r"\b(?:ban công|bể bơi|hồ bơi|nhà hàng|spa|bữa sáng|buffet|bồn tắm|quầy bar|phòng gym)\b", re.IGNORECASE
+)
 _WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")
 
 
@@ -69,7 +84,7 @@ class SeasonalTopicIdeas:
                 target_date=published.date(),
                 calendar=load_seasonal_calendar(self._config_root, project),
                 recent_topics=used,
-                client_fn=_logging_failures(self._client_fn or _gemini),
+                client_fn=_guarded(self._client_fn or _gemini),
                 model=self._model,
             )
             kept = [
@@ -108,12 +123,13 @@ def _without_day(name: str) -> str:
     return re.sub(r"\s*\b(?:dau tuan|cuoi tuan)\b", "", name, flags=re.IGNORECASE).strip()
 
 
-def _logging_failures(client_fn: ClientFn) -> ClientFn:
-    """ideate_topics swallows client errors; leave a trace of why curated topics were used."""
+def _guarded(client_fn: ClientFn) -> ClientFn:
+    """Tighten the shared brief, clean the reply, and trace failures ideate_topics swallows."""
 
     def call(**kwargs: Any) -> str:
         try:
-            return client_fn(**kwargs)
+            reply = client_fn(**{**kwargs, "system": kwargs["system"] + _EXTRA_RULES})
+            return json.dumps(_clean(json.loads(reply)), ensure_ascii=False)
         except Exception as error:
             _LOG.warning(
                 "topic ideation call failed: error_class=%s code=%s",
@@ -122,6 +138,17 @@ def _logging_failures(client_fn: ClientFn) -> ClientFn:
             raise
 
     return call
+
+
+def _clean(ideas: Any) -> list[str]:
+    cleaned = []
+    for idea in ideas if isinstance(ideas, list) else []:
+        if not isinstance(idea, str):
+            continue
+        text = _ECHO.sub("", unicodedata.normalize("NFC", " ".join(idea.split())))
+        if text and not _NOT_OURS.search(text):
+            cleaned.append(text[0].upper() + text[1:])
+    return cleaned
 
 
 def _gemini(*, model: str, system: str, contents: str) -> str:

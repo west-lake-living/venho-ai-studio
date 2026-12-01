@@ -134,3 +134,16 @@ def test_client_failure_is_logged_without_its_message(caplog):
     assert _ideas(boom) == []
     assert "error_class=Quota code=429" in caplog.text
     assert "private detail" not in caplog.text
+
+
+def test_echoed_question_is_cut_and_invented_amenities_are_dropped():
+    client = Client(
+        "Sống bên Hồ Tây hôm nay là cốc cà phê nóng giữa sương sớm",
+        "Chờ hoàng hôn từ ban công phòng đôi",
+        "Bữa sáng ấm áp phục vụ tận phòng",
+        "Ánh đèn Giáng sinh phản chiếu mặt nước buổi tối",
+    )
+    assert _ideas(client) == [
+        "Cốc cà phê nóng giữa sương sớm",
+        "Ánh đèn Giáng sinh phản chiếu mặt nước buổi tối",
+    ]
