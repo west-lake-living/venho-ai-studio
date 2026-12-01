@@ -456,6 +456,8 @@ class DoctorService:
             qc_cost = int(costs["vision_qc_minor"])
             qc_calls = int(model.get("qc_calls_per_slot_max", 2))
             image_calls = 1 + int(bool(model.get("image_alternatives_enabled", False)))
+            if model.get("topic_ideation_enabled") is True and os.environ.get("GEMINI_API_KEY", "").strip():
+                text_cost += int(costs["topic_ideation_minor"])
             required_minor = text_cost + image_cost * image_calls + qc_cost * qc_calls
             currency = str(budget["currency"])
             if cap <= 0 or min(text_cost, image_cost, qc_cost) <= 0 or qc_calls < 1:
@@ -1114,6 +1116,13 @@ def build_container(
         repo_root=repo_root,
         image_library=image_library,
         image_alternatives_enabled=bool(model_policy.get("image_alternatives_enabled", False)),
+        topic_ideas=(
+            import_module("growth_engine.adapters.outbound.legacy.topic_ideas").SeasonalTopicIdeas(
+                config_root=repo_root / "config" / "projects"
+            )
+            if model_policy.get("topic_ideation_enabled") is True
+            else None
+        ),
     )
     fact_source = legacy_fact_adapter.LegacyFactSource(
         project="venho_hotel", data_root=repo_root / "data" / "projects"
@@ -1421,7 +1430,7 @@ def _load_generation_policies(repo_root: Path) -> tuple[Any, Any, dict[str, int]
     })()
     cost_estimates = {
         key: int(costs[key])
-        for key in ("text_generation_minor", "image_generation_minor", "vision_qc_minor")
+        for key in ("text_generation_minor", "topic_ideation_minor", "image_generation_minor", "vision_qc_minor")
     }
     return cadence_policy, budget_policy, cost_estimates
 

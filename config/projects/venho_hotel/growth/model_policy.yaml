@@ -14,4 +14,6 @@ qc_key_env: OPENAI_API_KEY
 # Production P4 uses the same Anthropic/OpenAI credentials loaded by the legacy
 # publisher. Alternatives stay off for the bounded first production preparation.
 image_alternatives_enabled: false
+# One Gemini call per new draft for a seasonal topic; needs GEMINI_API_KEY, else curated topics.
+topic_ideation_enabled: true
 qc_calls_per_slot_max: 2

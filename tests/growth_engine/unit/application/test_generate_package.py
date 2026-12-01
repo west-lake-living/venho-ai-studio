@@ -301,3 +301,17 @@ def test_fallback_is_selected_only_after_ai_and_library_qc_fail():
     assert choose_default_image(options, {"A": "FAIL", "C": "PASS"})["option_id"] == "C"
     assert choose_default_image(options, {"A": "FAIL", "C": "FAIL"})["label"] == "Ảnh dự phòng"
     assert choose_default_image(options, {"A": "REVIEW", "C": "FAIL"}) is None
+
+
+def test_topic_ideation_is_reserved_in_the_budget_only_when_it_can_run():
+    def estimate(available, **costs):
+        use_case = GeneratePackage.__new__(GeneratePackage)
+        use_case._generator = FakeGenerator()
+        use_case._generator.topic_ideas = type("Ideas", (), {"available": available})()
+        use_case._cost_estimates = {"text_generation_minor": 5000, **costs}
+        return use_case._estimate_paid_cost()
+
+    assert estimate(False) == 5000
+    assert estimate(True, topic_ideation_minor=1300) == 6300
+    with pytest.raises(ValueError, match="topic_ideation_minor"):
+        estimate(True)

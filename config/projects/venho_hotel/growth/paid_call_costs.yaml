@@ -4,5 +4,6 @@ currency: VND
 # provider work. Estimates are conservative planning values, not provider invoice
 # usage; reconcile the settled v2 total against invoices before changing them.
 text_generation_minor: 5000     # 1 Claude Opus social-post candidate call (conservative estimate)
+topic_ideation_minor: 1300      # 1 Gemini Flash topic call, worst case at 6000 output tokens and 01/2027 prices
 image_generation_minor: 1200    # 1 gpt-image-2 image (medium quality, 1024x1280, with a reference image)
 vision_qc_minor: 400            # 1 GPT-4o vision QC call comparing a generated image against DNA

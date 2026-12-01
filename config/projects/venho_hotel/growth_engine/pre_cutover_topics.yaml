@@ -1,0 +1,54 @@
+version: 1
+# Topics the legacy Growth engine published in the 120 days before the 26/11/2026
+# cutover. Topic ideation reads them so Growth Engine does not repeat a recent
+# post; entries older than 120 days are ignored, so this file expires by itself.
+topics:
+  - {posted_on: 2026-11-22, topic: "mot buoi chieu la ca phe, sach, va Ho Tay"}
+  - {posted_on: 2026-11-03, topic: "Diễn đàn Đầu tư Việt Nam 2027 (VIF 2027)"}
+  - {posted_on: 2026-11-03, topic: "Ghé vườn hoa Nhật Tân ngắm những luống cúc họa mi bung nở"}
+  - {posted_on: 2026-11-03, topic: "Mở rèm phòng đôi ngắm nắng vàng hanh khô rọi xuống mặt hồ"}
+  - {posted_on: 2026-11-03, topic: "Nghỉ ngơi tại mười hai phòng boutique sát Hồ Tây giữa ngày nắng hanh"}
+  - {posted_on: 2026-11-03, topic: "Ngắm xe hoa cúc họa mi đầu mùa rong ruổi qua đường Thanh Niên"}
+  - {posted_on: 2026-11-03, topic: "Nhận phòng lúc mười ba giờ rồi thong thả viếng chùa Trấn Quốc"}
+  - {posted_on: 2026-11-03, topic: "Nắng vàng hanh khô trải dài trên đường Thanh Niên sáng đầu tuần"}
+  - {posted_on: 2026-11-03, topic: "Thu Hà Nội và 7 trải nghiệm nhất định phải thử khi ghé thăm"}
+  - {posted_on: 2026-10-25, topic: "Ghé thăm phủ Tây Hồ thanh tịnh trong làn gió heo may"}
+  - {posted_on: 2026-10-25, topic: "Gió heo may se lạnh thổi dọc đường Thanh Niên sáng đầu tuần"}
+  - {posted_on: 2026-10-25, topic: "Không gian mười hai phòng boutique yên bình trên đường Nguyễn Đình Thi"}
+  - {posted_on: 2026-10-25, topic: "Skyon9 Rooftop West Lake (Tây Hồ, Hà Nội)"}
+  - {posted_on: 2026-10-25, topic: "Tháng 10, Hà Nội không chỉ có hoa sữa: Hãy đến những nơi này để cảm nhận trọn vẹn hương sắc mùa thu"}
+  - {posted_on: 2026-10-25, topic: "Trà sen Bách Diệp Tây Hồ đan hương dệt vị"}
+  - {posted_on: 2026-10-25, topic: "Trả phòng mười hai giờ trưa rồi thong thả ngắm mặt hồ cuối thu"}
+  - {posted_on: 2026-10-25, topic: "Đi bộ vài phút ra mép hồ ngắm mặt nước sáng cuối thu"}
+  - {posted_on: 2026-10-15, topic: "hang cay co thu tren duong Nguyen Dinh Thi doi mua"}
+  - {posted_on: 2026-10-12, topic: "Nguồn 3 nêu Chùa Kim Liên tại Nghi Tàm, Quảng An, Tây Hồ là điểm tham quan tìm hiểu văn hóa lịch sử."}
+  - {posted_on: 2026-10-11, topic: "TOP 10 Quán cafe Hồ Tây view sống ảo cực xịn sò"}
+  - {posted_on: 2026-10-11, topic: "hoang hon tren rooftop cuoi tuan"}
+  - {posted_on: 2026-10-11, topic: "mot vong xe quanh ho de bat dau tuan moi"}
+  - {posted_on: 2026-10-11, topic: "slow weekend at Ven Ho Hotel"}
+  - {posted_on: 2026-10-11, topic: "tam nhin tu cua so phong luc 6 gio sang"}
+  - {posted_on: 2026-10-08, topic: "xe dap cha rau cu di doc duong Nguyen Dinh Thi"}
+  - {posted_on: 2026-09-27, topic: "goc doc sach o lobby vao ngay mua"}
+  - {posted_on: 2026-09-27, topic: "suong som tren mat ho, truoc khi Ha Noi thuc giac"}
+  - {posted_on: 2026-09-27, topic: "weekend brunch view at the hotel rooftop"}
+  - {posted_on: 2026-09-21, topic: "Ha Noi thang nay: khong khi, anh sang, nhip song"}
+  - {posted_on: 2026-09-21, topic: "Nguồn 0 đề xuất Santorini Vibes là quán cà phê view Hồ Tây nổi bật với tông màu xanh trắng."}
+  - {posted_on: 2026-09-21, topic: "nguoi Ha Noi tap the duc quanh Ho Tay luc 6 gio sang"}
+  - {posted_on: 2026-09-20, topic: "a quiet weekend morning walk around West Lake"}
+  - {posted_on: 2026-09-20, topic: "khong gian sanh don khach vao buoi chieu"}
+  - {posted_on: 2026-09-20, topic: "nhung nguoi cau ca ven ho luc binh minh"}
+  - {posted_on: 2026-09-13, topic: "Nguồn 3 giới thiệu Chợ Hoa Quảng Bá tại 236 Đường Âu Cơ là chợ hoa lớn và điểm tham quan chụp ảnh tại Tây Hồ."}
+  - {posted_on: 2026-09-13, topic: "Review Quán Cafe Tây Hồ"}
+  - {posted_on: 2026-09-13, topic: "check-in 13h va viec dau tien nen lam"}
+  - {posted_on: 2026-09-13, topic: "dich vu nghi duong cuoi tuan tai Ven Ho Hotel"}
+  - {posted_on: 2026-09-13, topic: "tieng chuong chua vong qua mat nuoc dau tuan"}
+  - {posted_on: 2026-08-27, topic: "Hồ Tây - địa điểm du lịch, check in nổi tiếng giữa lòng Hà Nội"}
+  - {posted_on: 2026-08-27, topic: "Nguồn 0 đề xuất ABC Coffee Roasters là quán cà phê ban công view trọn vẹn Hồ Tây."}
+  - {posted_on: 2026-08-27, topic: "chi tiet nho trong phong khien khach nho lau"}
+  - {posted_on: 2026-08-27, topic: "goc pho quen thuoc ma nguoi Ha Noi di qua moi ngay khong chan"}
+  - {posted_on: 2026-08-13, topic: "Mọi người ơi cuối tuần này Hồ Tây có Lễ hội Sen đó ..."}
+  - {posted_on: 2026-08-13, topic: "Sen Tây Hồ: Tinh hoa văn hoá Việt | Văn hoá và sự kiện"}
+  - {posted_on: 2026-08-12, topic: "lake view morning"}
+  - {posted_on: 2026-08-12, topic: "morning at West Lake"}
+  - {posted_on: 2026-08-10, topic: "lake view room"}
+  - {posted_on: 2026-08-10, topic: "quiet Hanoi stay"}

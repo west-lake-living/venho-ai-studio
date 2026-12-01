@@ -63,6 +63,13 @@ lanes:
       - mot buoi chieu la ca phe, sach, va Ho Tay
       - dieu moi me quanh khu Tay Ho thang nay
       - goc check-in dang duoc nhieu nguoi tim den gan day
+    # Growth Engine skips these until it has fresh, sourced information to write
+    # them from (2026-12-01); without it the writer can only guess or stay vague.
+    paused_topics:
+      - quan ca phe view ho dang duoc nhac den nhieu
+      - trien lam / su kien nghe thuat dang dien ra o Ha Noi
+      - dieu moi me quanh khu Tay Ho thang nay
+      - goc check-in dang duoc nhieu nguoi tim den gan day
 
   friday:
     id: hotel_experience

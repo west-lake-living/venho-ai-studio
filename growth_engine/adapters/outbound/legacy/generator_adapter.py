@@ -28,6 +28,7 @@ from growth_engine.adapters.outbound.media.local_legacy_image_library import (
     LocalLegacyImage,
     LocalLegacyImageLibrary,
 )
+from growth_engine.adapters.outbound.legacy.topic_ideas import SeasonalTopicIdeas
 from growth_engine.domain.content.caption_checks import topic_fits_weekday
 from growth_orchestrator.application.image_options import (
     alternate_scenario,
@@ -74,6 +75,7 @@ class LegacyGeneratorAdapter:
         image_library: LocalLegacyImageLibrary | None = None,
         image_alternatives_enabled: bool | None = None,
         temp_root: Path | None = None,
+        topic_ideas: SeasonalTopicIdeas | None = None,
     ) -> None:
         self.repo_root = Path(repo_root)
         self.data_root = Path(data_root) if data_root is not None else self.repo_root / "data" / "projects"
@@ -89,6 +91,7 @@ class LegacyGeneratorAdapter:
             else image_alternatives_enabled
         )
         self.temp_root = Path(temp_root) if temp_root is not None else None
+        self.topic_ideas = topic_ideas
         self._temporary_directories: list[tempfile.TemporaryDirectory[str]] = []
 
     def draft(self, request: DraftRequest) -> DraftPackage:
@@ -247,6 +250,9 @@ class LegacyGeneratorAdapter:
                 topic for topic in self._lane_topics(lanes[key])
                 if topic.casefold() not in recent and _topic_key(pillar, topic).casefold() not in recent
             ]
+        idea = self._seasonal_idea(request, lanes[lane_key])
+        if idea is not None:
+            return lane_key, idea
         # "New week" and weekend topics wait for a matching day while others remain.
         for day_bound in (True, False):
             for key in lane_keys:
@@ -261,12 +267,25 @@ class LegacyGeneratorAdapter:
             raise ValueError(f"Lane has no topic candidates: {lanes[lane_key].get('id', 'unknown')}")
         return lane_key, topics[_stable_index(request.slot_id, len(topics))]
 
+    def _seasonal_idea(self, request: DraftRequest, lane: Mapping[str, Any]) -> str | None:
+        if self.topic_ideas is None:
+            return None
+        ideas = self.topic_ideas.ideas(
+            project=request.project_id,
+            lane=lane,
+            at_ms=request.at_ms,
+            recent_topic_keys=self._string_list(request.facts.get("recent_topics")),
+            tone_examples=self._lane_topics(lane),
+        )
+        return ideas[0] if ideas else None
+
     @staticmethod
     def _lane_topics(lane: Mapping[str, Any]) -> list[str]:
+        paused = set(lane.get("paused_topics") or [])
         topics = [str(value).strip() for value in lane.get("topics", []) if str(value).strip()]
         for special in lane.get("special_topics", []) or []:
             topics.extend(str(value).strip() for value in special.get("topics", []) if str(value).strip())
-        return topics
+        return [topic for topic in topics if topic not in paused]
 
     def _scenario_key(self, request: DraftRequest, topic: str, candidates: list[str]) -> str:
         requested = request.facts.get("scenario_key")
@@ -314,6 +333,8 @@ class LegacyGeneratorAdapter:
             f"Create a Facebook post about '{content_request.topic}' for {content_request.target_audience}. "
             f"Content pillar: {content_request.content_pillar}. Tone: {content_request.tone}. "
             f"Length: medium. CTA type: {content_request.cta_type}. "
+            "The topic is an angle to write about, not a source: do not add a business name, event, date, "
+            "price or claim of popularity that the supplied details or writing samples do not contain. "
             f"{_publish_day_rule(request.at_ms)} {_LANGUAGE_RULES.get(content_request.target_language, '')}"
         ).strip()
 

@@ -287,6 +287,11 @@ class GeneratePackage:
             image_calls = 1 + int(bool(getattr(self._generator, "image_alternatives_enabled", False)))
         if image_calls and self._cost_estimates.get("image_generation_minor", 0) <= 0:
             raise ValueError("a positive image_generation_minor estimate is required when image generation is enabled")
+        ideas = getattr(self._generator, "topic_ideas", None)
+        if ideas is not None and ideas.available:
+            if self._cost_estimates.get("topic_ideation_minor", 0) <= 0:
+                raise ValueError("a positive topic_ideation_minor estimate is required when topic ideation is enabled")
+            text_cost += self._cost_estimates["topic_ideation_minor"]
         return text_cost + image_calls * self._cost_estimates.get("image_generation_minor", 0)
 
     def _stage_images(self, business_key: str, images: Sequence[Mapping[str, object]], safe_images: list) -> list[dict]:
