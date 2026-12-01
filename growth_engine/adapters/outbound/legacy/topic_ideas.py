@@ -12,7 +12,6 @@ import yaml
 
 from growth_engine.domain.content.caption_checks import topic_fits_weekday
 from growth_orchestrator.application.topic_ideation import (
-    DEFAULT_MODEL,
     IDEA_DEDUPE_DAYS,
     ideate_topics,
     load_seasonal_calendar,
@@ -24,6 +23,8 @@ ClientFn = Callable[..., str]
 
 _ICT = ZoneInfo("Asia/Ho_Chi_Minh")
 _LOG = logging.getLogger(__name__)
+# Pinned: a "-latest" alias can move to a dearer model without notice.
+_MODEL = "gemini-3.1-flash-lite"
 _TIMEOUT_MS = 60_000
 # Bounds the bill of one call, thinking included; a cut-off reply falls back to curated topics.
 _MAX_OUTPUT_TOKENS = 6_000
@@ -33,7 +34,7 @@ _WEEKDAYS = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "
 class SeasonalTopicIdeas:
     """Ask Gemini once for topics that fit the publish day; best effort, [] on any failure."""
 
-    def __init__(self, *, config_root: Path, client_fn: ClientFn | None = None, model: str = DEFAULT_MODEL) -> None:
+    def __init__(self, *, config_root: Path, client_fn: ClientFn | None = None, model: str = _MODEL) -> None:
         self._config_root = Path(config_root)
         self._client_fn = client_fn
         self._model = model
