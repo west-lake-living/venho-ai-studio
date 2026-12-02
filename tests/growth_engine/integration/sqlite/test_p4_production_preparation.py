@@ -504,6 +504,15 @@ def test_paused_live_rollout_prepares_three_targets_and_stays_paused(tmp_path, m
     monkeypatch.setattr("growth_engine.application.ops.cutover_readiness.time.time_ns", lambda: clock.now_ms() * 1_000_000)
     cutover_ops.backup(settings)
     assert cutover_ops.rehearsal(settings)["result"] == "PASS"
+    from growth_engine.application.ops.make_webhooks import webhook_fingerprint
+
+    fingerprints = tmp_path / "make_webhooks.json"
+    monkeypatch.setattr(cutover_ops, "MAKE_WEBHOOKS", fingerprints)
+    fingerprints.write_text(json.dumps({"production_sha256": "0" * 64, "test_sha256": [webhook_fingerprint(hook)]}))
+    wrong = cutover_ops.pending_gate(settings, "2026-11-28", channels=set(cutover_ops.TARGETS))
+    assert wrong["result"] == "FAIL" and "production_route_uses_test_webhook" in wrong["reasons"]
+    assert hook not in json.dumps(wrong)
+    fingerprints.write_text(json.dumps({"production_sha256": webhook_fingerprint(hook), "test_sha256": []}))
     stage = cutover_ops.pending_gate(settings, "2026-11-28", channels=set(cutover_ops.TARGETS))
     assert stage["result"] == "PASS", stage
     assert stage["controls"]["global_pause"] == 1

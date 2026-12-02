@@ -1,0 +1,7 @@
+{
+  "_comment": "sha256 of Make webhook URLs, never the URLs. Update with docs/growth_engine/runbooks/make_webhook_rotation.md.",
+  "production_sha256": "776ca68f07e1bd9ad1a3095997635d7acaa91f5e8d5063d28b19da4c94d07d8a",
+  "test_sha256": [
+    "8e15d6348faee7b8a60b33526fb2d7556083504072306af9097f77b84e9348ef"
+  ]
+}

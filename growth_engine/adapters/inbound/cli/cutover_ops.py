@@ -9,10 +9,12 @@ from urllib.parse import urlsplit
 
 from growth_engine.bootstrap import build_backup_alert, build_backup_tools, build_offsite_tools
 from growth_engine.application.ops.cutover_readiness import CutoverReadiness
+from growth_engine.application.ops.make_webhooks import WebhookFingerprints
 from growth_engine.domain.publishing.runtime_mode import PublishMode
 from growth_engine.settings import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+MAKE_WEBHOOKS = REPO_ROOT / "config/projects/venho_hotel/growth_engine/make_webhooks.json"
 
 TARGETS = {
     "fb_hanoi": ("facebook", "1124616474074140", "GE_MAKE_WEBHOOK_URL_PAGE_A"),
@@ -276,6 +278,10 @@ def pending_gate(
         reasons.append("production_make_route_ref_missing")
     elif len(configured_urls) != 1:
         reasons.append("production_routes_do_not_share_one_webhook")
+    # A test webhook only queues while its scenario is off, so Make still answers "Accepted" (02/12/2026).
+    reasons.extend(WebhookFingerprints.load(MAKE_WEBHOOKS).problems(
+        {ref: settings.make_webhook_urls.get(ref.removeprefix("GE_MAKE_WEBHOOK_URL_"), "") for _, _, ref in TARGETS.values()}
+    ))
     if overdue:
         reasons.append("overdue_nonterminal_deliveries")
     if status["controls"]["global_pause"] != 1:

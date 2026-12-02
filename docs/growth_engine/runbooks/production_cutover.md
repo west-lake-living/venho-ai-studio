@@ -469,7 +469,7 @@ Không xóa TEST DB/media/archive hoặc bài test cho tới khi evidence đư�
 | Nhóm | Tên biến / nguồn |
 |---|---|
 | Meta read | `GE_META_READ_TOKEN_PAGE_A`, `GE_META_READ_TOKEN_FB_HANOI`, `GE_META_READ_TOKEN_PAGE_B`, `GE_META_READ_TOKEN_FB_VENHO`, `GE_META_READ_TOKEN_IG_VENHO` |
-| Make webhook refs | `GE_MAKE_WEBHOOK_URL_PAGE_A`, `GE_MAKE_WEBHOOK_URL_PAGE_B`, `GE_MAKE_WEBHOOK_URL_IG_VENHO` |
+| Make webhook refs | `GE_MAKE_WEBHOOK_URL_PAGE_A`, `GE_MAKE_WEBHOOK_URL_PAGE_B`, `GE_MAKE_WEBHOOK_URL_IG_VENHO`: cả ba cùng là webhook production, sha256 phải khớp `make_webhooks.json`. Xem `make_webhook_rotation.md` (sự cố 02/12/2026: cả ba trỏ vào webhook TEST) |
 | Make bearer | `GE_MAKE_BEARER_FB_HANOI`, `GE_MAKE_BEARER_FB_VENHO`, `GE_MAKE_BEARER_IG_VENHO` trong handoff mode 600; hash theo principal trong `GE_SERVICE_TOKENS` |
 | Runtime + alerts | `GE_CAPABILITY_KEYS`, `GE_TELEGRAM_BOT_TOKEN` (bot `@venho_growth_alerts_bot`), `GE_TELEGRAM_CHAT_ID`, `GE_HEARTBEAT_URL` |
 | Meta expiry metadata | `GE_META_TOKEN_EXPIRY_IG_VENHO`, `GE_META_DATA_ACCESS_EXPIRY_IG_VENHO` (dates only; no token value) |

@@ -320,6 +320,7 @@ class DoctorService:
         )
         if str(getattr(self.settings, "env", "")).lower() == "production":
             checks.extend(self._offsite_checks())
+            checks.append(self._make_webhook_check())
             checks.append(self._meta_token_expiry_check())
             if self._meta_token_expiry_monitor is not None:
                 self._meta_token_expiry_monitor.execute()
@@ -427,6 +428,14 @@ class DoctorService:
         status = "FAIL" if missing else "PASS"
         detail = "Chưa cấu hình: " + ", ".join(missing) + "." if missing else "Không còn giá trị rỗng/REQUIRED_FROM_P0."
         return DoctorCheck("Settings complete", status, detail)
+
+    def _make_webhook_check(self) -> DoctorCheck:
+        WebhookFingerprints = import_module("growth_engine.application.ops.make_webhooks").WebhookFingerprints
+        path = self._repo_root / "config" / "projects" / "venho_hotel" / "growth_engine" / "make_webhooks.json"
+        problems = WebhookFingerprints.load(path).problems(dict(self.settings.make_webhook_urls))
+        if problems:
+            return DoctorCheck("Make webhook production", "FAIL", ", ".join(problems) + ".")
+        return DoctorCheck("Make webhook production", "PASS", "Mọi route trỏ đúng webhook production đã duyệt.")
 
     def _p4_provider_budget_check(self, connection: sqlite3.Connection) -> DoctorCheck:
         try:
