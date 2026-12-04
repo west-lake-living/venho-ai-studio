@@ -13,10 +13,10 @@ related_briefs: []
 verified_by_human: false
 tags:
 - weather
-- golden_sunset
+- morning_mist
 ---
 
-# 2026-12-06 — golden_sunset
+# 2026-12-06 — morning_mist
 
-- Hoàng hôn vàng trên Hồ Tây — rooftop cuối ngày
-- Scenario: venho_rooftop_sunset
+- Sương sớm trên mặt hồ — cửa sổ phòng view hồ lúc bình minh
+- Scenario: venho_lake_view_room_sunrise, venho_rooftop_sunrise
