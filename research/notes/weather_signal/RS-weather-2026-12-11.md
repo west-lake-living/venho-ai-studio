@@ -4,19 +4,19 @@ type: trend
 domain: weather_signal
 evidence_level: R2-T
 status: draft
-collected_at: '2026-12-05'
+collected_at: '2026-12-06'
 source_uri: https://api.open-meteo.com/v1/forecast
 confidence: 0.6
-expires_at: '2026-12-07'
+expires_at: '2026-12-08'
 promoted_fact_keys: []
 related_briefs: []
 verified_by_human: false
 tags:
 - weather
-- rain
+- golden_sunset
 ---
 
-# 2026-12-11 — rain
+# 2026-12-11 — golden_sunset
 
-- Mưa ngoài cửa kính — không gian ấm trong sảnh
-- Scenario: venho_lobby_cozy
+- Hoàng hôn vàng trên Hồ Tây — rooftop cuối ngày
+- Scenario: venho_rooftop_sunset
