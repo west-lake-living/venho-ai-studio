@@ -88,9 +88,21 @@ Nếu còn `CREATE`/`DERIVE`, chờ thêm một tick. Chỉ chạy `fan-out --ap
 
 ## Bước 3 — Harry duyệt
 
-- Mở từng slot trên VENHO OS và kiểm tra 3 preview. Riêng IG phải là ảnh 4:5 từ cùng ảnh gốc.
-- **Slot đã duyệt fb_hanoi trước khi có fan-out:** chỉ 2 bản chép ở `IN_REVIEW`. Một lần duyệt gửi 2 bản đó; fb_hanoi giữ nguyên `APPROVED`.
-- **Slot mới:** duyệt cả 3 trong một lần.
+Trên VENHO OS → Lịch slot, bấm **"Mở duyệt nhóm"** ở đầu thẻ slot. Không dùng "Mở bản duyệt" của từng Page.
+
+- ReviewSheet mở mọi delivery của slot.
+  - Ô "Duyệt Page này" được tick sẵn cho bài duyệt được.
+  - Một nút Duyệt gửi tất cả bài đang tick trong **một** `/approvals/batch`.
+- Ảnh hiện nguyên khung (`object-contain`). Bản IG phải là ảnh 4:5 từ cùng ảnh gốc, có viền nếu ảnh gốc nằm ngang.
+- **Slot mới:** để tick cả 3.
+  - Bỏ tick một bản → engine từ chối cả lô với thông báo "Phải duyệt cùng lúc bài fb_hanoi và các bản chép…".
+  - Không có bài nào bị duyệt dở.
+- **Slot 11–21/12 (fb_hanoi đã `APPROVED`):**
+  - fb_hanoi không còn ô tick (đã duyệt). "Mở duyệt nhóm" chỉ tick 2 bản chép.
+  - Bấm Duyệt là đủ. Duyệt riêng từng bản chép cũng được, vì fb_hanoi đã duyệt đúng revision.
+- **Bản chép không có nút sửa caption, đổi/xoay ảnh hay Từ chối** (`FANOUT_EDIT_FB_HANOI`).
+  - Muốn đổi nội dung: sửa bài fb_hanoi. Tick fan-out kế tiếp tạo lại 2 bản chép, rồi duyệt lại cả nhóm.
+  - Muốn bỏ đăng một Page cho một slot: dùng Huỷ trên bản chép đó.
 
 ## Bước 4 — kiểm tra gate 3 kênh cho slot kế tiếp
 
@@ -139,3 +151,54 @@ Thứ tự này là bắt buộc:
 - Withdraw không đụng bản đã `QUEUED`/`EXECUTING` (báo `SKIP_LIVE`). Nếu có, giữ pause và đối soát theo [UNKNOWN runbook](unknown_reconcile.md).
 
 Mở lại sau này: chạy lại từ Bước 1. Fan-out sẽ tạo bản chép mới cho các target đã được giải phóng.
+
+## Rollback migration schema 11 (`fd84efff`)
+
+`fd84efff` thêm migration `0011_fanout` (bảng `fanout_links`, chỉ thêm, không đổi bảng cũ). Đã thử trên Mac với DB schema 11:
+
+- Code cũ (`8acdfa27`) báo `UnknownMigration: database contains migration 0011 absent from source` ở cả `migrate --check` lẫn `migrate`.
+- Hệ quả:
+  - `deploy-release.sh` của bản cũ dừng ngay ở `migrate --check`.
+  - `doctor` FAIL "Schema version" và `/ready` báo not ready.
+  - Worker vẫn chạy được, nhưng chạy như vậy là ngoài mọi kiểm soát. Không dùng cách này.
+- Không có migration "down". Không sửa tay DB (không xoá `fanout_links` hay dòng 0011 trong `schema_migrations`).
+
+**Mặc định là rollback tiến, không quay code.** Nếu B3 FAIL, giữ `fd84efff` và làm phần Rollback ở trên (tắt 2 kênh → `fan-out --withdraw` → `resume-hanoi`). Khi fb_venho/ig_venho tắt, `fd84efff` chạy fb_hanoi y như bản cũ:
+
+- Job fan-out không có việc.
+- Lane vẫn chỉ soạn fb_hanoi.
+- Cổng enqueue và luật bundle chỉ áp cho bản chép.
+
+Lỗi trong code fan-out thì sửa bằng commit mới trên schema 11 rồi deploy tiếp.
+
+**Chỉ quay về code cũ khi `fd84efff` làm hỏng chính fb_hanoi** (doctor FAIL, worker lỗi liên tục):
+
+```bash
+"$engine" cutover-ops pause --date "$NEXT" --operator-confirmed "pause:$NEXT"
+systemctl --user stop growth-engine-api.service growth-engine-worker@publish.service growth-engine-worker@jobs.service
+# Restore bản backup chụp NGAY TRƯỚC `venho-engine migrate` của B2 vào thư mục mới (không đè DB đang chạy):
+ops/asus-server/growth-engine/restore-rehearsal.sh <backup-truoc-B2.age> <age-identity> <thu-muc-moi>
+# Trỏ GE_DB_PATH/GE_MEDIA_ROOT sang bản restore, deploy lại release cũ, rồi doctor:
+ops/asus-server/growth-engine/deploy-release.sh 8acdfa2747e844f3e18d13ad7110c352a91d4296
+```
+
+Restore đặt runtime về `DISABLED`, bật pause và đổi `dispatch_epoch`. Sau đó phải làm theo [restore.md](restore.md) mục "Sau sự cố thật":
+
+- đối soát command/execution;
+- đi lại `dry-run` → `live-hanoi` → `resume-hanoi`;
+- kiểm capability/Make với epoch mới.
+
+Đây là thủ tục sự cố, mất vài giờ. Nếu không xong trước 08:30 của `$NEXT` thì slot đó không đăng.
+
+**Mất gì khi restore về backup trước B2.** Mọi thứ ghi sau thời điểm backup:
+
+- Bản chép fan-out, `fanout_links`, QC report dẫn xuất và variant IG.
+  - File ảnh IG vẫn nằm trên đĩa, nhưng không còn dòng DB nào trỏ tới.
+- Mọi approval/revoke/sửa caption Harry làm sau backup, kể cả sửa fb_hanoi. Phải duyệt hoặc sửa lại.
+- Thay đổi channel enable/disable, pause/resume và audit của các thao tác đó.
+- Incident, job (kể cả job verify), heartbeat sau backup.
+- **Nguy hiểm nhất:** nếu có slot đã đăng sau backup, DB restore không còn biết bài đó đã lên. Khi đó delivery vẫn `APPROVED`, nên có thể đăng trùng.
+  - Lịch 09/12: B2 sau 09:30 09/12, slot kế là 11/12 09:00, nên không có slot nào đăng trong khoảng này.
+  - Restore sau 09:00 11/12 thì phải đối soát Make History và Meta trước, giữ pause, không đăng lại.
+
+B1 (đưa bài 07/12 và 09/12 sang `PUBLISHED`) xảy ra trước backup B2 nên không mất.

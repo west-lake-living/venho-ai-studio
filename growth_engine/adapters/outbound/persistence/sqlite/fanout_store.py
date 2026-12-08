@@ -5,7 +5,7 @@ from typing import Callable, Sequence
 
 from growth_engine.application.content.fan_out import FanOutChild, FanOutSource
 from growth_engine.application.ports.uow import UnitOfWork
-from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, SOURCE_CHANNEL_KEY, applies
+from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, SOURCE_CHANNEL_KEY, applies, is_fanout_child
 from growth_engine.domain.ops.incident import Incident, IncidentSeverity, IncidentState, incident_fingerprint
 
 _CHILD_KEYS_SQL = ",".join(f"'{key}'" for key in CHILD_CHANNEL_KEYS)
@@ -124,6 +124,14 @@ class SqliteFanOutStore:
                 (self._environment, now_ms),
             ).fetchall()
         return tuple((_child(row), row["slot_id"], row["local_date"], row["local_time"]) for row in rows)
+
+    def is_child(self, delivery_id: str) -> bool:
+        with self._uow_factory().read_only() as tx:
+            row = tx.connection.execute(
+                "SELECT c.channel_key, c.environment FROM deliveries d JOIN channels c ON c.id=d.channel_id WHERE d.id=?",
+                (delivery_id,),
+            ).fetchone()
+        return row is not None and is_fanout_child(row["channel_key"], row["environment"])
 
     def ensure_target(self, slot_id: str, channel_id: str, *, correlation_id: str, now_ms: int) -> str:
         with self._uow_factory().begin_immediate() as tx:

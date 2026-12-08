@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from typing import Any
 
 from growth_engine.application.errors import Conflict, NotFound, PreconditionFailed
+from growth_engine.domain.delivery.fanout import is_fanout_child
 from growth_engine.application.ports.clock import IdGenerator
 from growth_engine.application.queries.delivery_views import ReviewImageOption, ReviewSnapshotData
 from growth_engine.application.review.create_revision import RevisionContext, RevisionDraft, RevisionWrite
@@ -291,7 +292,7 @@ class SqliteReviewStore:
             row = tx.connection.execute(
                 """SELECT d.id, d.state, d.row_version, d.permalink, d.current_revision_id,
                           c.channel_key, c.name AS channel_name, c.remote_account_id,
-                          c.enabled AS channel_enabled, c.paused,
+                          c.enabled AS channel_enabled, c.paused, c.environment AS channel_environment,
                           cc.config_hash,
                           s.scheduled_at, s.deadline_at,
                           r.id AS revision_id, r.payload_json AS revision_json,
@@ -351,6 +352,7 @@ class SqliteReviewStore:
                 "channel_enabled": bool(row["channel_enabled"]),
                 "paused": bool(row["paused"]),
                 "config_hash_matches": config_hash_matches,
+                "fanout_child": is_fanout_child(row["channel_key"], row["channel_environment"]),
             }
             if row["qc_decision"] is not None:
                 action_context["qc_decision"] = row["qc_decision"]

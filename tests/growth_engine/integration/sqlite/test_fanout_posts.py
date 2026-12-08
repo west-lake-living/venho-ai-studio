@@ -163,6 +163,8 @@ def test_one_bundle_approval_covers_three_payloads(prepared):
 
     assert "FANOUT_PARENT_NOT_APPROVED" in _conflict_codes(container, "fb_venho", key="child-only")
     assert "FANOUT_BUNDLE_INCOMPLETE" in _conflict_codes(container, "fb_hanoi", key="parent-only")
+    with pytest.raises(Conflict, match="Mở duyệt nhóm"):
+        _approve(container, "ig_venho", key="ig-only")
     assert {row["state"] for row in _rows(container).values()} == {"IN_REVIEW"}  # batch is atomic
 
     _approve(container, "fb_hanoi", "fb_venho", "ig_venho", key="bundle")
@@ -299,3 +301,33 @@ def test_child_from_another_package_is_replaced(prepared):
     rows = _rows(container)
     assert rows["fb_venho"]["id"] != old_child
     assert rows["fb_venho"]["package_id"] == rows["fb_hanoi"]["package_id"]
+
+
+def test_copies_are_edited_only_through_fb_hanoi(prepared):
+    container, _clock, _qc = prepared
+    container.fan_out_posts.execute()
+    rows = _rows(container)
+
+    for key in ("fb_venho", "ig_venho"):
+        review = container.dashboard_api.execute(
+            "delivery.review", payload={"delivery_id": rows[key]["id"]}, actor="harry", correlation_id="t",
+            if_match=None, idempotency_key=None)
+        actions = {a["action"]: a for a in review["allowed_actions"]}
+        assert actions["approve"]["enabled"]
+        for locked in ("edit_caption", "replace_image", "rotate_image", "reject"):
+            assert actions[locked] == {"action": locked, "enabled": False, "reason_code": "FANOUT_EDIT_FB_HANOI"}
+        for operation, payload in (
+            ("delivery.revision.create", {"delivery_id": rows[key]["id"], "caption": "sửa riêng"}),
+            ("delivery.reject", {"delivery_id": rows[key]["id"], "revision_id": rows[key]["current_revision_id"],
+                                 "reason": "x", "replace_mode": "NEW_TOPIC"}),
+        ):
+            with pytest.raises(Conflict) as raised:
+                container.dashboard_api.execute(operation, payload=payload, actor="harry", correlation_id="t",
+                                                if_match=f'"delivery:{rows[key]["id"]}:{rows[key]["row_version"]}"',
+                                                idempotency_key="k")
+            assert raised.value.details["code"] == "FANOUT_EDIT_FB_HANOI"
+    hanoi = container.dashboard_api.execute(
+        "delivery.review", payload={"delivery_id": rows["fb_hanoi"]["id"]}, actor="harry", correlation_id="t",
+        if_match=None, idempotency_key=None)
+    assert {a["action"]: a["enabled"] for a in hanoi["allowed_actions"]}["edit_caption"]
+    assert _rows(container) == rows

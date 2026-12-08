@@ -113,8 +113,11 @@ class ApproveGroup:
             approved_at_ms=self._clock.now_ms(),
         )
         if result.conflicts:
+            fanout = any(item.code.startswith("FANOUT_") for item in result.conflicts)
             raise Conflict(
-                "Một hoặc nhiều bài đã thay đổi; không có bài nào được duyệt.",
+                "Phải duyệt cùng lúc bài fb_hanoi và các bản chép fb_venho/ig_venho của slot "
+                "(dùng 'Mở duyệt nhóm', giữ tick cả 3 Page); không có bài nào được duyệt."
+                if fanout else "Một hoặc nhiều bài đã thay đổi; không có bài nào được duyệt.",
                 {"conflicts": [item.as_dict() for item in result.conflicts]},
             )
         if not result.approvals:

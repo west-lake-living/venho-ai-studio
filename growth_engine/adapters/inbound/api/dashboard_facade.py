@@ -9,7 +9,7 @@ from growth_engine.application.content.decide_candidate import (
     CandidateDecisionKind,
     DecideCandidateCommand,
 )
-from growth_engine.application.errors import NotFound, PreconditionFailed
+from growth_engine.application.errors import Conflict, NotFound, PreconditionFailed
 from growth_engine.application.queries.incident_views import IncidentViewsQuery
 from growth_engine.application.queries.slot_views import SlotViewsQuery
 from growth_engine.application.review.approve_group import ApprovalItem
@@ -43,6 +43,7 @@ class DashboardApi:
         controls: Any,
         upload_asset: Any,
         clock: Any,
+        fanout_child: Any = None,
     ) -> None:
         self._reads = reads
         self._slot_views = slot_views
@@ -58,6 +59,14 @@ class DashboardApi:
         self._controls = controls
         self._upload_asset_uc = upload_asset
         self._clock = clock
+        self._fanout_child = fanout_child
+
+    def _refuse_fanout_edit(self, delivery_id: str) -> None:
+        if self._fanout_child is not None and self._fanout_child(delivery_id):
+            raise Conflict(
+                "Bản này chép từ bài fb_hanoi; hãy sửa hoặc từ chối bài fb_hanoi.",
+                {"code": "FANOUT_EDIT_FB_HANOI", "delivery_id": delivery_id},
+            )
 
     def execute(
         self,
@@ -137,6 +146,7 @@ class DashboardApi:
             return self._approve(payload, actor, idempotency_key)
         if operation == "delivery.reject":
             delivery_id = _required_string(payload, "delivery_id")
+            self._refuse_fanout_edit(delivery_id)
             revision_id = _required_string(payload, "revision_id")
             self._check_version("delivery", delivery_id, if_match)
             result = self._reject_revision.execute(
@@ -275,6 +285,7 @@ class DashboardApi:
         self, payload: dict[str, object], actor: str, if_match: str | None, idempotency_key: str | None
     ) -> dict[str, object]:
         delivery_id = _required_string(payload, "delivery_id")
+        self._refuse_fanout_edit(delivery_id)
         expected = self._check_version("delivery", delivery_id, if_match)
         if not idempotency_key:
             raise ValueError("Idempotency-Key is required")

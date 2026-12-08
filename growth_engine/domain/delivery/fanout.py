@@ -28,3 +28,7 @@ def instagram_caption_problems(caption: str) -> tuple[str, ...]:
 
 def applies(environment: str) -> bool:
     return environment in FANOUT_ENVIRONMENTS
+
+
+def is_fanout_child(channel_key: str, environment: str) -> bool:
+    return channel_key in CHILD_CHANNEL_KEYS and applies(environment)

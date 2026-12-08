@@ -1226,6 +1226,9 @@ def build_container(
         controls=controls,
         upload_asset=dashboard_upload_asset,
         clock=clock,
+        fanout_child=import_module("growth_engine.adapters.outbound.persistence.sqlite.fanout_store").SqliteFanOutStore(
+            uow_factory, ids, channel_environment
+        ).is_child,
     )
     generate_package = generate_package_adapter.GeneratePackage(
         lane_generation_store,

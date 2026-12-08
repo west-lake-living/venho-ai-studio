@@ -19,11 +19,23 @@ class ActionView:
 _CONFLICT = ErrorCode.STATE_CONFLICT.value
 
 
+FANOUT_EDIT_FB_HANOI = "FANOUT_EDIT_FB_HANOI"
+# A fan-out copy changes only through fb_hanoi; editing it alone would block it for good.
+_FANOUT_LOCKED = frozenset({"edit_caption", "replace_image", "rotate_image", "reject"})
+
+
 def allowed_actions(
     delivery: Delivery,
     ctx: Mapping[str, object] | None = None,
 ) -> list[ActionView]:
     context = ctx or {}
+    views = _allowed_actions(delivery, context)
+    if context.get("fanout_child"):
+        return [ActionView(v.action, False, FANOUT_EDIT_FB_HANOI) if v.action in _FANOUT_LOCKED else v for v in views]
+    return views
+
+
+def _allowed_actions(delivery: Delivery, context: Mapping[str, object]) -> list[ActionView]:
     state = delivery.state
     if state is DeliveryState.DRAFT:
         return [_action("cancel", guard_is_satisfied(state, DeliveryEvent.CANCEL, context))]
