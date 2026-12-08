@@ -8,8 +8,12 @@ from growth_engine.application.content.run_lanes import LaneTarget
 from growth_engine.application.scheduling.ensure_slots import EnsureSlots
 from growth_engine.application.dto import DraftRequest
 from growth_engine.domain.delivery.delivery import Delivery
+from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, applies
 from growth_engine.domain.delivery.states import DeliveryState
 from growth_engine.domain.scheduling.cadence import CadencePolicy
+
+# fb_venho and ig_venho never get their own package: FanOutPosts copies fb_hanoi to them.
+_FANOUT_CHILD_KEYS = ",".join(f"'{key}'" for key in CHILD_CHANNEL_KEYS)
 
 
 class SqliteRunLanesStore:
@@ -48,6 +52,7 @@ class SqliteRunLanesStore:
         until_ms = now_ms + horizon_days * 24 * 60 * 60 * 1000
         delivery_filter = "d.id IS NULL" if lane in {"weekly", "fast"} else "d.state='SUPERSEDED'"
         delivery_state_filter = "d2.active=1" if lane in {"weekly", "fast"} else "d2.state='SUPERSEDED'"
+        fanout_filter = f"AND c0.channel_key NOT IN ({_FANOUT_CHILD_KEYS})" if applies(self._environment) else ""
         with self._uow_factory().read_only() as tx:
             rows = tx.connection.execute(
                 f"""SELECT st.id AS target_id, st.slot_id, st.channel_id, s.lane,
@@ -61,7 +66,7 @@ class SqliteRunLanesStore:
                       ORDER BY d2.created_at DESC LIMIT 1)
                     WHERE s.scheduled_at>=? AND s.scheduled_at<=?
                       AND EXISTS(SELECT 1 FROM channels c0 WHERE c0.id=st.channel_id
-                        AND c0.enabled=1 AND c0.environment=?)
+                        AND c0.enabled=1 AND c0.environment=? {fanout_filter})
                       AND ({delivery_filter})
                     ORDER BY s.scheduled_at, st.slot_id, st.channel_id""",
                 (now_ms, until_ms, self._environment),

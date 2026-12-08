@@ -500,6 +500,11 @@ def test_paused_live_rollout_prepares_three_targets_and_stays_paused(tmp_path, m
     assert container.queue_slot_generation.execute(date(2026, 11, 28), channel_key="group").replayed
     jobs = container.content_jobs_worker.process_once(limit=20)
     assert jobs.failed == jobs.unknown == 0
+    # Group preparation drafts fb_hanoi only; the two other pages are fan-out copies of it.
+    fanned = container.fan_out_posts.execute()
+    assert not fanned.failed
+    assert sorted((a.channel_key, a.action) for a in fanned.applied) == [("fb_venho", "CREATE"), ("ig_venho", "CREATE")]
+    assert {a.action for a in container.fan_out_posts.execute().actions} == {"UP_TO_DATE"}
     monkeypatch.setattr(cutover_ops, "now_ms", clock.now_ms)
     monkeypatch.setattr("growth_engine.application.ops.cutover_readiness.time.time_ns", lambda: clock.now_ms() * 1_000_000)
     cutover_ops.backup(settings)

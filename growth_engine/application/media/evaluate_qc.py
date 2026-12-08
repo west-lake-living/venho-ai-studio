@@ -253,6 +253,52 @@ class EvaluateQc:
             self._save_report(tx, report, variant.sha256)
         return report
 
+    def derive_for_rendition(self, *, source_report_id: str, variant_id: str) -> QcReport:
+        """Carry a reviewed image's QC report to another profile of the same original; never calls a provider.
+
+        Fan-out renders the approved photo again for Instagram (pad to 4:5). The pixels of the
+        original are unchanged, so the source decision holds; approval still binds to this
+        variant's own report and payload hash.
+        """
+        with self._uow_factory().begin_immediate() as tx:
+            source = tx.connection.execute(
+                """SELECT q.id, q.variant_id, q.caption_hash, q.ruleset_hash, q.fact_snapshot_hash,
+                          q.decision, q.coverage_gaps_json, v.asset_id
+                   FROM qc_reports q JOIN media_variants v ON v.id=q.variant_id WHERE q.id=?""",
+                (source_report_id,),
+            ).fetchone()
+            variant = tx.media.get_variant(variant_id)
+            if source is None or variant is None:
+                raise NotFound("Không tìm thấy QC report hoặc biến thể ảnh nguồn.")
+            if variant.asset_id != source["asset_id"]:
+                raise ValueError("a derived QC report must use the same original image")
+            if variant.qc_status is VariantQcStatus.QUARANTINED:
+                raise QuarantinedImageError(QuarantinedImageError.public_message)
+            if source["decision"] == QcDecision.FAIL.value:
+                raise ValueError("a failed QC report cannot be carried to another rendition")
+            existing = tx.qc.find_matching(
+                variant_id, source["caption_hash"], source["fact_snapshot_hash"], source["ruleset_hash"]
+            )
+            if existing is not None:
+                return existing
+            gaps = tuple(json.loads(source["coverage_gaps_json"] or "[]")) + ("derived_rendition_of_reviewed_image",)
+            report = QcReport(
+                id=self._ids.new_id(),
+                variant_id=variant_id,
+                caption_hash=source["caption_hash"],
+                ruleset_hash=source["ruleset_hash"],
+                fact_snapshot_hash=source["fact_snapshot_hash"],
+                decision=QcDecision(source["decision"]),
+                coverage_gaps=tuple(dict.fromkeys(gaps)),
+                result_json=json.dumps(
+                    {"derived_from_qc_report": source["id"], "source_variant_id": source["variant_id"]},
+                    sort_keys=True, separators=(",", ":"),
+                ),
+                created_at_ms=self._clock.now_ms(),
+            )
+            self._save_report(tx, report, variant.sha256)
+            return report
+
     def _build_report(
         self, result: QcResult, variant_id: str, caption_hash: str, facts: FactSnapshot, policy: EffectiveQcPolicy,
     ) -> QcReport:

@@ -205,6 +205,8 @@ class SqliteReviewWorkflowStore:
                     ))
                 else:
                     contexts.append((item, row, row["active_approval_id"]))
+            if not conflicts:
+                conflicts.extend(self._bundle_conflicts(tx.connection, items))
             if conflicts:
                 result = ApprovalBatchResult(conflicts=tuple(conflicts))
                 tx.idempotency.save_response(
@@ -251,6 +253,56 @@ class SqliteReviewWorkflowStore:
                 response_json=json.dumps(serialized, separators=(",", ":")),
             )
             return ApprovalBatchResult(approvals=tuple(approvals))
+
+    @staticmethod
+    def _bundle_conflicts(connection: Any, items: tuple[ApprovalItem, ...]) -> list[ApprovalConflict]:
+        """fb_hanoi and its fan-out copies are one decision: approve them together.
+
+        A copy of a revision Harry approved before fan-out existed may be approved on its own.
+        """
+        from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, SOURCE_CHANNEL_KEY, applies
+
+        in_batch = {item.delivery_id: item.revision_id for item in items}
+        conflicts: list[ApprovalConflict] = []
+        for item in items:
+            row = connection.execute(
+                "SELECT c.channel_key, c.environment, d.row_version FROM deliveries d JOIN channels c ON c.id=d.channel_id WHERE d.id=?",
+                (item.delivery_id,),
+            ).fetchone()
+            if row is None or not applies(row["environment"]):
+                continue
+            if row["channel_key"] in CHILD_CHANNEL_KEYS:
+                link = connection.execute(
+                    """SELECT fl.parent_delivery_id, fl.parent_revision_id, p.current_revision_id,
+                              (a.decision='APPROVE' AND a.revision_id=fl.parent_revision_id
+                                AND a.payload_hash=pr.payload_hash
+                                AND NOT EXISTS(SELECT 1 FROM approval_decisions x
+                                  WHERE x.decision='REVOKE' AND x.revokes_id=a.id)) AS parent_approved
+                       FROM fanout_links fl JOIN deliveries p ON p.id=fl.parent_delivery_id
+                       JOIN delivery_revisions pr ON pr.id=fl.parent_revision_id
+                       LEFT JOIN approval_decisions a ON a.id=p.active_approval_id
+                       WHERE fl.child_revision_id=? AND fl.child_delivery_id=?""",
+                    (item.revision_id, item.delivery_id),
+                ).fetchone()
+                if link is None:
+                    code = "FANOUT_NOT_DERIVED"
+                elif link["current_revision_id"] != link["parent_revision_id"]:
+                    code = "FANOUT_PARENT_CHANGED"
+                elif in_batch.get(link["parent_delivery_id"]) == link["parent_revision_id"] or link["parent_approved"]:
+                    continue
+                else:
+                    code = "FANOUT_PARENT_NOT_APPROVED"
+                conflicts.append(ApprovalConflict(item.delivery_id, code, int(row["row_version"])))
+            elif row["channel_key"] == SOURCE_CHANNEL_KEY:
+                children = connection.execute(
+                    """SELECT d.id FROM fanout_links fl JOIN deliveries d ON d.id=fl.child_delivery_id
+                       WHERE fl.parent_delivery_id=? AND fl.parent_revision_id=?
+                         AND d.current_revision_id=fl.child_revision_id AND d.active=1 AND d.state='IN_REVIEW'""",
+                    (item.delivery_id, item.revision_id),
+                ).fetchall()
+                if any(child["id"] not in in_batch for child in children):
+                    conflicts.append(ApprovalConflict(item.delivery_id, "FANOUT_BUNDLE_INCOMPLETE", int(row["row_version"])))
+        return conflicts
 
     def _load_context(self, connection: Any, delivery_id: str) -> _WorkflowContext | None:
         row = connection.execute(

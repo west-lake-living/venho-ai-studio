@@ -729,6 +729,7 @@ class Container:
     apply_receipt: Any
     process_receipt_jobs: Any
     process_verification_jobs: Any
+    fan_out_posts: Any
     watch_receipt_timeouts: Any
     receipt_store: Any
     dispatch_store: Any
@@ -1276,6 +1277,18 @@ def build_container(
         pillow_processor_adapter.transform_version,
         environment=channel_environment,
     )
+    fan_out_posts = import_module("growth_engine.application.content.fan_out").FanOutPosts(
+        import_module("growth_engine.adapters.outbound.persistence.sqlite.fanout_store").SqliteFanOutStore(
+            uow_factory, ids, channel_environment
+        ),
+        reserve_target=reserve_target,
+        prepare_variant=prepare_variant,
+        transform_version=pillow_processor_adapter.transform_version,
+        derive_qc=evaluate_qc.derive_for_rendition,
+        create_revision=create_revision,
+        revoke_approval=revoke_approval,
+        clock=clock,
+    )
     queue_slot_generation = queue_slot_adapter.QueueSlotGeneration(
         uow_factory,
         ensure_slots,
@@ -1333,6 +1346,8 @@ def build_container(
         "fast": recurring_generation(lambda: run_lanes.run_fast(horizon_days=14)),
         "replacement": recurring_generation(lambda: run_lanes.run_replacement(horizon_days=14)),
         "content_jobs": lambda: content_jobs_worker.process_once(limit=20),
+        # Copying reviewed fb_hanoi posts makes no paid call, so it also runs while generation is paused.
+        "fan_out": lambda: fan_out_posts.execute(),
     }
     if notifications is not None:
         jobs_handlers["daily_digest"] = lambda: reminders.enqueue_daily_digest(clock.now_ms())
@@ -1409,6 +1424,7 @@ def build_container(
         apply_receipt=apply_receipt,
         process_receipt_jobs=process_receipt_jobs,
         process_verification_jobs=process_verification_jobs,
+        fan_out_posts=fan_out_posts,
         watch_receipt_timeouts=watch_receipt_timeouts,
         receipt_store=receipt_store,
         dispatch_store=dispatch_store,

@@ -191,6 +191,30 @@ def prepare_slot(
     }, ensure_ascii=False, sort_keys=True))
 
 
+@app.command("fan-out")
+def fan_out(
+    dry_run: bool = typer.Option(True, "--dry-run/--apply", help="List what would change (default) or apply it."),
+    include_disabled: bool = typer.Option(False, "--include-disabled", help="Also list slots for channels still disabled."),
+    withdraw: bool = typer.Option(False, "--withdraw", help="Rollback: cancel future fan-out copies (disable the channels first)."),
+) -> None:
+    """Copy each future fb_hanoi post to fb_venho and ig_venho; no AI call."""
+    from growth_engine.bootstrap import build_container
+
+    container = build_container(Settings.from_env())
+    if withdraw:
+        result = container.fan_out_posts.withdraw(dry_run=dry_run)
+    else:
+        result = container.fan_out_posts.execute(dry_run=dry_run, include_disabled=include_disabled)
+    typer.echo(json.dumps({
+        "mode": ("withdraw-" if withdraw else "") + ("dry-run" if dry_run else "apply"),
+        "actions": [action.as_dict() for action in result.actions],
+        "applied": len(result.applied),
+        "failed": [{**action.as_dict(), "error": error} for action, error in result.failed],
+    }, ensure_ascii=False, sort_keys=True, indent=1))
+    if result.failed:
+        raise typer.Exit(code=1)
+
+
 @app.command("repair-p4-media")
 def repair_p4_media(
     local_date: str = typer.Option(..., "--date", help="Existing P4 DRAFT slot date in YYYY-MM-DD."),
@@ -916,6 +940,7 @@ def cutover_ops(
     action: str,
     local_date: str = typer.Option(..., "--date"),
     operator_confirmed: str = typer.Option("", "--operator-confirmed", hidden=True),
+    channels: str = typer.Option("fb_hanoi", "--channels", help="Comma list of slot targets the gate expects (preflight/approved)."),
 ) -> None:
     from growth_engine.adapters.inbound.cli import cutover_ops as operator
     from zoneinfo import ZoneInfo
@@ -934,8 +959,11 @@ def cutover_ops(
         if action == "verified-hanoi":
             return operator.verified_hanoi(settings, local_date)
         if action in {"preflight", "approved", "disabled-preflight"}:
+            expected = {key.strip() for key in channels.split(",") if key.strip()}
+            if not expected or not expected <= set(operator.TARGETS):
+                raise ValueError("unknown_gate_channel")
             return operator.pending_gate(settings, local_date, approved=action == "approved",
-                                         require_disabled=action == "disabled-preflight")
+                                         channels=expected, require_disabled=action == "disabled-preflight")
         if operator_confirmed != f"{action}:{local_date}":
             raise ValueError("operator_confirmation_required")
         clock = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%H:%M")

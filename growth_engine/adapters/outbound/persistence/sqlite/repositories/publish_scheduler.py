@@ -102,6 +102,30 @@ class SqlitePublishSchedulerTransaction:
     def current_controls(self) -> RuntimeControls | None:
         return self._uow.controls.get(self._environment)
 
+    def _fanout_parent_allows(self, delivery_id: str, channel_id: str, revision_id: str) -> bool:
+        """A fan-out child publishes only the copy of fb_hanoi's current, approved revision."""
+        from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, applies
+
+        key = self._uow.connection.execute(
+            "SELECT channel_key, environment FROM channels WHERE id=?", (channel_id,)
+        ).fetchone()
+        if key is None or key["channel_key"] not in CHILD_CHANNEL_KEYS or not applies(key["environment"]):
+            return True
+        return self._uow.connection.execute(
+            """SELECT 1 FROM fanout_links fl
+               JOIN deliveries p ON p.id=fl.parent_delivery_id
+               JOIN delivery_revisions pr ON pr.id=fl.parent_revision_id
+               JOIN approval_decisions a ON a.id=p.active_approval_id
+               WHERE fl.child_revision_id=? AND fl.child_delivery_id=? AND p.active=1
+                 AND p.current_revision_id=fl.parent_revision_id
+                 AND p.state IN ('APPROVED','QUEUED','EXECUTING','REPORTED_PUBLISHED','PUBLISHED')
+                 AND a.decision='APPROVE' AND a.revision_id=fl.parent_revision_id
+                 AND a.payload_hash=pr.payload_hash
+                 AND NOT EXISTS(SELECT 1 FROM approval_decisions x
+                                WHERE x.decision='REVOKE' AND x.revokes_id=a.id)""",
+            (revision_id, delivery_id),
+        ).fetchone() is not None
+
     def get_enqueue_candidate(self, delivery_id: str) -> EnqueueCandidate | None:
         row = self._uow.connection.execute(
             """SELECT d.id, d.state, d.row_version, d.permalink, d.current_revision_id,
@@ -114,6 +138,8 @@ class SqlitePublishSchedulerTransaction:
             (delivery_id, self._environment),
         ).fetchone()
         if row is None or not row["active_approval_id"]:
+            return None
+        if not self._fanout_parent_allows(delivery_id, row["channel_id"], row["current_revision_id"]):
             return None
         delivery = self._uow.deliveries.get(delivery_id)
         channel = self._uow.channels.get_channel(row["channel_id"])

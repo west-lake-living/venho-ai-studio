@@ -270,7 +270,11 @@ class ContentJobsWorker:
         elif not enabled or any(row["channel_key"] != channel_key for row in enabled):
             raise ValueError("queued slot channel targets changed after preparation")
         package = self._generator.create(slot_id, lane, excluded_topic_keys=())
+        from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, applies
+
         for target in enabled:
+            if applies(self._environment) and target["channel_key"] in CHILD_CHANNEL_KEYS:
+                continue  # fan-out copies fb_hanoi's reviewed revision to these channels
             with self._uow_factory().read_only() as tx:
                 existing = tx.connection.execute(
                     "SELECT id, package_id FROM deliveries WHERE target_id=? AND active=1",

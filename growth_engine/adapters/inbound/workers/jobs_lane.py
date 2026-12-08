@@ -63,6 +63,8 @@ def build_jobs_tasks(handlers: Mapping[str, JobHandler]) -> tuple[PeriodicTask, 
     if "metrics" in handlers:
         # Keep analytics on the slower jobs lane; an exception is isolated by WorkerLoop.
         tasks.append(PeriodicTask("metrics-collector", handlers["metrics"], interval_s=15 * 60))
+    if "fan_out" in handlers:
+        tasks.append(PeriodicTask("fan-out", handlers["fan_out"], interval_s=120))
     if "content_jobs" in handlers:
         tasks.append(PeriodicTask("content-job-processor", handlers["content_jobs"], interval_s=10))
     return tuple(tasks)
