@@ -182,8 +182,9 @@ def verified_hanoi(settings: Settings, date: str) -> dict:
     if len(rows) != 1:
         raise ValueError("hanoi_delivery_missing_or_ambiguous")
     row = rows[0]
+    # external_outcome stores {"platform_post_id": ...}; it never held the literal POST_CREATED.
     reported = {item["id"] for item in row["executions"]
-                if item["state"] == "REPORTED" and item["external_outcome"] == "POST_CREATED"}
+                if item["state"] == "REPORTED" and _outcome_post_id(item["external_outcome"]) == row["platform_post_id"]}
     applied = {item["execution_id"] for item in row["receipts"] if item["processing_state"] == "APPLIED"}
     verified = {item["execution_id"] for item in row["verifications"]
                 if item["existence"] == "EXISTS" and item["ownership"] == "MATCH"}
@@ -295,3 +296,14 @@ def pending_gate(
     return {**status, "result": "FAIL" if reasons else "PASS", "reasons": reasons,
             "offsite_backup": offsite_warning(settings),
             "overdue_delivery_ids": overdue}
+
+
+def _outcome_post_id(value: object) -> str | None:
+    import json
+
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    post_id = parsed.get("platform_post_id") if isinstance(parsed, dict) else None
+    return post_id if isinstance(post_id, str) and post_id else None

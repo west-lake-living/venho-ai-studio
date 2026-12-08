@@ -895,6 +895,7 @@ def _make_authorized_container(
     *,
     channel_key: str = "fb_hanoi",
     platform: ChannelPlatform = ChannelPlatform.FACEBOOK,
+    capability: dict[str, object] | None = None,
 ):
     bearer = "synthetic-receipt-bearer"
     channel_id = "channel-test-ig" if platform is ChannelPlatform.INSTAGRAM else "channel-test-fb"
@@ -924,6 +925,7 @@ def _make_authorized_container(
         platform=platform,
         remote_account_id=remote_account_id,
         route_ref=route_ref,
+        capability=capability,
     )
     container.enqueue_due.execute(now_ms)
     lease = container.dispatch_store.claim_due(
@@ -1006,6 +1008,7 @@ def _seed_approved_delivery(
     route_ref: str = "GE_MAKE_WEBHOOK_URL_PAGE_A",
     variant_qc: VariantQcStatus = VariantQcStatus.PASS,
     qc_decision: QcDecision = QcDecision.PASS,
+    capability: dict[str, object] | None = None,
 ) -> None:
     media_bytes = b"synthetic image bytes"
     media_sha = hashlib.sha256(media_bytes).hexdigest()
@@ -1031,7 +1034,7 @@ def _seed_approved_delivery(
         version=1,
         make_route_ref=route_ref,
         graph_api_version="vNN.N",
-        capability={"_synthetic": True, "note": "cần thay bằng fixture thật từ P0-T03/P0-T04"},
+        capability=capability or {"_synthetic": True, "note": "cần thay bằng fixture thật từ P0-T03/P0-T04"},
     )
     slot = Slot(
         "slot-sqlite", "venho_hotel", date(2026, 11, 4), "09:00", "Asia/Ho_Chi_Minh",

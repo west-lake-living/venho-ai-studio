@@ -728,6 +728,7 @@ class Container:
     receive_receipt: Any
     apply_receipt: Any
     process_receipt_jobs: Any
+    process_verification_jobs: Any
     watch_receipt_timeouts: Any
     receipt_store: Any
     dispatch_store: Any
@@ -1027,6 +1028,22 @@ def build_container(
     process_receipt_jobs = process_receipt_jobs_adapter.ProcessReceiptJobs(
         receipt_store, apply_receipt, clock
     )
+    verification_store = import_module(
+        "growth_engine.adapters.outbound.persistence.sqlite.verification_store"
+    ).SqliteVerificationStore(uow_factory, channel_environment)
+    verify_publication = import_module(
+        "growth_engine.application.verification.verify_publication"
+    ).VerifyPublication(
+        verification_store,
+        import_module("growth_engine.adapters.outbound.meta.publication_reader").MetaPublicationReader(
+            settings.meta_read_tokens
+        ),
+        clock,
+        ids,
+    )
+    process_verification_jobs = import_module(
+        "growth_engine.application.verification.process_verification_jobs"
+    ).ProcessVerificationJobs(verification_store, verify_publication, clock)
     heartbeat = heartbeat_adapter.Heartbeat(
         settings.heartbeat_url,
         publish_lane_adapter.UrllibHeartbeatSender(),
@@ -1068,6 +1085,7 @@ def build_container(
             "dispatch_outbox": lambda: dispatch_outbox.execute(clock.now_ms()),
             "apply_receipts": process_receipt_jobs.execute,
             "receipt_timeouts": watch_receipt_timeouts.execute,
+            "verify_publications": process_verification_jobs.execute,
             "database_health": readiness_check,
             "heartbeat": heartbeat.execute,
             **({"notifications": lambda: notifications.dispatch()} if notifications is not None else {}),
@@ -1390,6 +1408,7 @@ def build_container(
         receive_receipt=receive_receipt,
         apply_receipt=apply_receipt,
         process_receipt_jobs=process_receipt_jobs,
+        process_verification_jobs=process_verification_jobs,
         watch_receipt_timeouts=watch_receipt_timeouts,
         receipt_store=receipt_store,
         dispatch_store=dispatch_store,

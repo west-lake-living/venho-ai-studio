@@ -54,6 +54,8 @@ def build_publish_tasks(handlers: Mapping[str, LaneHandler]) -> tuple[PeriodicTa
         ))
     if "apply_receipts" in handlers:
         tasks.append(PeriodicTask("apply-receipts", handlers["apply_receipts"], interval_s=5))
+    if "verify_publications" in handlers:
+        tasks.append(PeriodicTask("verify-publications", handlers["verify_publications"], interval_s=30))
     if "receipt_timeouts" in handlers:
         tasks.append(PeriodicTask("receipt-timeouts", handlers["receipt_timeouts"], interval_s=60))
     if "meta_token_expiry" in handlers:
