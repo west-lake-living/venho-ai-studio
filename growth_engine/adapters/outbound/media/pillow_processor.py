@@ -68,13 +68,18 @@ class PillowImageProcessor:
             normalized = background
 
             if spec.aspect_ratio.value == "pad_4_5":
+                # Downscale into the largest whole 4:5 box first: padding first and then
+                # downscaling rounds the canvas off 4:5 (2048x2560 -> 1638x2048).
+                unit = spec.max_long_side_px // 5
+                normalized.thumbnail((4 * unit, 5 * unit), Image.Resampling.LANCZOS)
                 normalized = _pad_to_four_by_five(normalized, _parse_color(spec.background))
                 background.close()
                 background = None
-            normalized.thumbnail(
-                (spec.max_long_side_px, spec.max_long_side_px),
-                Image.Resampling.LANCZOS,
-            )
+            else:
+                normalized.thumbnail(
+                    (spec.max_long_side_px, spec.max_long_side_px),
+                    Image.Resampling.LANCZOS,
+                )
             output = BytesIO()
             normalized.save(
                 output,

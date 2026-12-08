@@ -73,6 +73,26 @@ def test_instagram_profile_pads_to_four_by_five_without_crop(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize(
+    "size",
+    [(4032, 3024), (3024, 4032), (2048, 1536), (2100, 2100), (1080, 1920), (5000, 800)],
+)
+def test_instagram_profile_keeps_exact_four_by_five_for_large_photos(
+    tmp_path: Path, size: tuple[int, int]
+) -> None:
+    # 08/12/2026: padding before downscaling rounded a 4032x3024 phone photo to a non-4:5 frame.
+    output = BytesIO()
+    Image.new("RGB", size, (200, 60, 40)).save(output, format="JPEG", quality=80)
+    normalized = PillowImageProcessor().normalize(
+        _source_file(tmp_path, output.getvalue()), INSTAGRAM_PHOTO_V1.spec
+    )
+    assert normalized.width * 5 == normalized.height * 4
+    assert max(normalized.width, normalized.height) <= INSTAGRAM_PHOTO_V1.spec.max_long_side_px
+    with Image.open(BytesIO(normalized.data)) as result:
+        assert result.size == (normalized.width, normalized.height)
+        assert result.getpixel((normalized.width // 2, normalized.height // 2))[0] > 180
+
+
+@pytest.mark.parametrize(
     ("image_bytes", "expected_code"),
     [
         (make_html_with_jpg_extension(), MEDIA_UNSUPPORTED_FORMAT),
