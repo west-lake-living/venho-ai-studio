@@ -152,7 +152,59 @@ Thứ tự này là bắt buộc:
 
 Mở lại sau này: chạy lại từ Bước 1. Fan-out sẽ tạo bản chép mới cho các target đã được giải phóng.
 
-## Rollback migration schema 11 (`fd84efff`)
+## Nâng schema 10 → 11 (B2, trước Bước 1)
+
+Làm khi `current` đang ở `8acdfa27` (schema 10), doctor PASS và bài slot gần nhất đã `PUBLISHED`.
+Không để service bản cũ nào chạy trên schema 11, dù chỉ một lúc. Vì vậy dừng **cả 3** unit (kể cả API) trước khi migrate.
+Lúc API dừng, Make không gửi receipt về được. Chỉ làm khi không có slot nào trong khoảng này.
+
+`deploy-release.sh` không chạy migration, và nó từ chối nếu `releases/<sha>` đã tồn tại.
+Do đó migrate chạy từ một bản checkout tạm riêng (`staging/`), không phải từ `releases/`.
+
+```bash
+SHA=ea33fdeb35c457e2f830503c707be29c1bc0495d
+STAGE="$HOME/venho/growth-engine/staging/$SHA"
+
+# 1. Chuẩn bị bản checkout tạm (làm trước cũng được, không đụng runtime)
+git clone --quiet --no-checkout "$(git -C "$root" remote get-url origin)" "$STAGE"
+git -C "$STAGE" checkout --detach "$SHA"
+(cd "$STAGE" && UV_PYTHON_PREFERENCE=only-managed "$HOME/.local/bin/uv" sync --frozen --python 3.11 --extra api --extra drive --extra gemini)
+stage_cli() {
+  systemd-run --user --pipe --wait --collect \
+    --property="WorkingDirectory=$STAGE" \
+    --setenv="VENHO_GC2_RUNTIME_BIN=$STAGE/.venv/bin/venho-engine" \
+    "$root/ops/asus-server/growth-engine/run-with-legacy-provider-env.sh" "$@"
+}
+
+# 2. Pause toàn cục
+"$engine" cutover-ops pause --date "$NEXT" --operator-confirmed "pause:$NEXT"
+
+# 3. Dừng cả 3 unit
+systemctl --user stop growth-engine-api.service growth-engine-worker@publish.service growth-engine-worker@jobs.service
+
+# 4. Backup DB + media (vẫn là code 8acdfa27, schema 10). Ghi lại tên file mới nhất trong backup-staging
+systemctl --user start growth-engine-backup.service
+ls -t "$HOME/venho/state/growth-engine/backup-staging" | head -3
+
+# 5. Migrate từ bản checkout tạm, rồi kiểm
+stage_cli migrate
+stage_cli migrate --check
+
+# 6. Deploy (tạo releases/$SHA, migrate --check, doctor --pre-switch, đổi current, bật lại cả 3 unit, doctor)
+(cd "$root" && ops/asus-server/growth-engine/deploy-release.sh "$SHA")
+"$engine" doctor
+```
+
+Kỳ vọng: `migrate --check` báo schema 11; `deploy-release.sh` in `Growth Engine release ea33fdeb… is active.`; doctor PASS; pause vẫn = 1 (sang Bước 1).
+
+FAIL:
+
+- **Ở bước 4 hoặc trước đó** (chưa migrate): `systemctl --user start` lại 3 unit, `resume-hanoi`. Không có gì thay đổi.
+- **Ở bước 5–6** (DB đã schema 11): KHÔNG start lại unit bản cũ. Sửa lỗi rồi chạy lại `deploy-release.sh`. Nếu `releases/$SHA` dở dang chặn lần chạy lại, báo Harry trước khi xoá. Nếu không sửa kịp, theo mục bên dưới.
+
+Bản checkout `staging/$SHA` chỉ dùng một lần. Giữ lại cho tới khi Harry cho phép xoá.
+
+## Rollback migration schema 11 (`fd84efff`, deploy bằng `ea33fdeb`)
 
 `fd84efff` thêm migration `0011_fanout` (bảng `fanout_links`, chỉ thêm, không đổi bảng cũ). Đã thử trên Mac với DB schema 11:
 
@@ -163,7 +215,7 @@ Mở lại sau này: chạy lại từ Bước 1. Fan-out sẽ tạo bản chép
   - Worker vẫn chạy được, nhưng chạy như vậy là ngoài mọi kiểm soát. Không dùng cách này.
 - Không có migration "down". Không sửa tay DB (không xoá `fanout_links` hay dòng 0011 trong `schema_migrations`).
 
-**Mặc định là rollback tiến, không quay code.** Nếu B3 FAIL, giữ `fd84efff` và làm phần Rollback ở trên (tắt 2 kênh → `fan-out --withdraw` → `resume-hanoi`). Khi fb_venho/ig_venho tắt, `fd84efff` chạy fb_hanoi y như bản cũ:
+**Mặc định là rollback tiến, không quay code.** Nếu B3 FAIL, giữ `ea33fdeb` và làm phần Rollback ở trên (tắt 2 kênh → `fan-out --withdraw` → `resume-hanoi`). Khi fb_venho/ig_venho tắt, `ea33fdeb` chạy fb_hanoi y như bản cũ:
 
 - Job fan-out không có việc.
 - Lane vẫn chỉ soạn fb_hanoi.
@@ -171,7 +223,7 @@ Mở lại sau này: chạy lại từ Bước 1. Fan-out sẽ tạo bản chép
 
 Lỗi trong code fan-out thì sửa bằng commit mới trên schema 11 rồi deploy tiếp.
 
-**Chỉ quay về code cũ khi `fd84efff` làm hỏng chính fb_hanoi** (doctor FAIL, worker lỗi liên tục):
+**Chỉ quay về code cũ khi `ea33fdeb` làm hỏng chính fb_hanoi** (doctor FAIL, worker lỗi liên tục):
 
 ```bash
 "$engine" cutover-ops pause --date "$NEXT" --operator-confirmed "pause:$NEXT"
