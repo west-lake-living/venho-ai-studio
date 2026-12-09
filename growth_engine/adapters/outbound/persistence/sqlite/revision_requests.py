@@ -43,11 +43,19 @@ class SqliteRevisionRequestStore:
         self, delivery_id: str, *, variant_id: str | None, asset_id: str | None
     ) -> RevisionImage | None:
         with self._uow_factory().read_only() as tx:
+            other_format = False
             if variant_id is not None:
                 found = tx.connection.execute(
-                    "SELECT asset_id FROM media_variants WHERE id=?", (variant_id,)
+                    """SELECT v.asset_id, v.transform_version <> (
+                           SELECT cv.transform_version FROM deliveries d
+                           JOIN delivery_revisions r ON r.id=d.current_revision_id
+                           JOIN media_variants cv ON cv.id=r.variant_id WHERE d.id=?) AS other_format
+                       FROM media_variants v WHERE v.id=?""",
+                    (delivery_id, variant_id),
                 ).fetchone()
                 asset_id = None if found is None else str(found["asset_id"])
+                # An Instagram copy picks from the post's Facebook renditions; the 4:5 one is made on save.
+                other_format = found is not None and bool(found["other_format"])
             asset = tx.connection.execute(
                 "SELECT source_type FROM media_assets WHERE id=?", (asset_id,)
             ).fetchone()
@@ -63,7 +71,7 @@ class SqliteRevisionRequestStore:
                    ORDER BY v.created_at DESC LIMIT 1""",
                 (asset_id, delivery_id),
             ).fetchone()
-        if variant_id is not None and (variant is None or str(variant["id"]) != variant_id):
+        if variant_id is not None and not other_format and (variant is None or str(variant["id"]) != variant_id):
             return None
         return RevisionImage(
             asset_id=str(asset_id),

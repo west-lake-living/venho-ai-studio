@@ -84,6 +84,7 @@ class RequestRevision:
         asset_id: str | None,
         actor: str,
         idempotency_key: str,
+        caption_locked: bool = False,
     ) -> RequestRevisionResult:
         if variant_id is not None and asset_id is not None:
             raise ValueError("chỉ chọn một trong variant_id hoặc asset_id")
@@ -98,6 +99,11 @@ class RequestRevision:
             raise DomainError(ErrorCode.DEADLINE_PASSED, "Bài đã quá giờ đăng.")
 
         target_caption = normalize_caption(caption) if caption is not None else context.caption
+        if caption_locked and target_caption != context.caption:
+            raise Conflict(
+                "Bản này chép từ bài fb_hanoi; hãy sửa nội dung ở bài fb_hanoi.",
+                {"code": "FANOUT_EDIT_FB_HANOI", "delivery_id": delivery_id},
+            )
         if not target_caption.strip():
             raise ValueError("Nội dung không được để trống.")
         target = RevisionImage(context.asset_id, context.variant_id, False)

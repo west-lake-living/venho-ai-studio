@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -303,7 +304,7 @@ def test_child_from_another_package_is_replaced(prepared):
     assert rows["fb_venho"]["package_id"] == rows["fb_hanoi"]["package_id"]
 
 
-def test_copies_are_edited_only_through_fb_hanoi(prepared):
+def test_copy_captions_are_edited_only_through_fb_hanoi(prepared):
     container, _clock, _qc = prepared
     container.fan_out_posts.execute()
     rows = _rows(container)
@@ -314,7 +315,8 @@ def test_copies_are_edited_only_through_fb_hanoi(prepared):
             if_match=None, idempotency_key=None)
         actions = {a["action"]: a for a in review["allowed_actions"]}
         assert actions["approve"]["enabled"]
-        for locked in ("edit_caption", "replace_image", "rotate_image", "reject"):
+        assert actions["replace_image"]["enabled"] and actions["rotate_image"]["enabled"]
+        for locked in ("edit_caption", "reject"):
             assert actions[locked] == {"action": locked, "enabled": False, "reason_code": "FANOUT_EDIT_FB_HANOI"}
         for operation, payload in (
             ("delivery.revision.create", {"delivery_id": rows[key]["id"], "caption": "sửa riêng"}),
@@ -331,3 +333,97 @@ def test_copies_are_edited_only_through_fb_hanoi(prepared):
         if_match=None, idempotency_key=None)
     assert {a["action"]: a["enabled"] for a in hanoi["allowed_actions"]}["edit_caption"]
     assert _rows(container) == rows
+
+
+def _upload(container, name: str, size: tuple[int, int], color: tuple[int, int, int]) -> str:
+    buffer = BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="JPEG")
+    buffer.seek(0)
+    return container.dashboard_api.execute(
+        "asset.upload", payload={"stream": buffer, "filename": f"{name}.jpg", "content_type": "image/jpeg"},
+        actor="harry", correlation_id="t", if_match=None, idempotency_key=f"upload-{name}",
+    )["asset_id"]
+
+
+def _choose_image(container, channel_key: str, key: str, **image: str) -> None:
+    row = _rows(container)[channel_key]
+    result = container.dashboard_api.execute(
+        "delivery.revision.create", payload={"delivery_id": row["id"], **image}, actor="harry", correlation_id="t",
+        if_match=f'"delivery:{row["id"]}:{row["row_version"]}"', idempotency_key=key,
+    )
+    if result["job_id"]:
+        jobs = container.content_jobs_worker.process_once(limit=10)
+        assert jobs.failed == jobs.unknown == 0
+
+
+def test_each_page_can_publish_its_own_image_and_stays_linked(prepared):
+    container, _clock, qc = prepared
+    _approve(container, "fb_hanoi", key="legacy")  # 11–21/12: fb_hanoi approved before fan-out
+    container.fan_out_posts.execute()
+    hanoi_before = _rows(container)["fb_hanoi"]
+    qc_before = qc.calls
+
+    _choose_image(container, "fb_venho", "venho-photo", asset_id=_upload(container, "venho", (1200, 1600), (200, 40, 40)))
+    venho = _rows(container)["fb_venho"]
+    # Instagram picks the Facebook rendition just uploaded; it is rendered to 4:5 on save.
+    _choose_image(container, "ig_venho", "ig-photo", variant_id=venho["variant_id"])
+    rows = _rows(container)
+
+    assert rows["fb_hanoi"] == hanoi_before  # the source post is untouched
+    assert venho["variant_id"] != hanoi_before["variant_id"]
+    assert rows["ig_venho"]["variant_id"] not in {venho["variant_id"], hanoi_before["variant_id"]}
+    assert rows["ig_venho"]["width"] * 5 == rows["ig_venho"]["height"] * 4
+    assert rows["fb_venho"]["caption"] == rows["ig_venho"]["caption"] == hanoi_before["caption"]
+    assert qc.calls == qc_before  # uploads never call the AI check
+
+    assert {a.action for a in container.fan_out_posts.execute(dry_run=True).actions} == {"UP_TO_DATE"}
+    _approve(container, "fb_venho", "ig_venho", key="children")
+    assert _gate(container, "fb_venho") and _gate(container, "ig_venho")
+
+
+def test_own_image_survives_fb_hanoi_caption_change(prepared):
+    container, _clock, _qc = prepared
+    container.fan_out_posts.execute()
+    _choose_image(container, "fb_venho", "venho-photo", asset_id=_upload(container, "venho", (1600, 1200), (10, 200, 10)))
+    own = _rows(container)["fb_venho"]["variant_id"]
+
+    _edit(container, "fb_hanoi", "Caption mới của fb_hanoi.")
+    result = container.fan_out_posts.execute()
+    assert _actions(result) == [("fb_venho", "DERIVE"), ("ig_venho", "DERIVE")] and not result.failed
+    rows = _rows(container)
+    assert rows["fb_venho"]["variant_id"] == own  # Harry's choice for this Page is kept
+    assert rows["ig_venho"]["variant_id"] != own  # the other Page still follows fb_hanoi
+    assert {row["caption"] for row in rows.values()} == {"Caption mới của fb_hanoi."}
+
+    _approve(container, "fb_hanoi", "fb_venho", "ig_venho", key="bundle")
+    assert _gate(container, "fb_venho") and _gate(container, "ig_venho")
+
+
+def test_copy_caption_edit_is_refused_even_with_an_image(prepared):
+    container, _clock, _qc = prepared
+    container.fan_out_posts.execute()
+    row = _rows(container)["fb_venho"]
+    asset_id = _upload(container, "venho", (1200, 1600), (1, 2, 3))
+    with pytest.raises(Conflict) as raised:
+        container.dashboard_api.execute(
+            "delivery.revision.create", payload={"delivery_id": row["id"], "asset_id": asset_id, "caption": "riêng"},
+            actor="harry", correlation_id="t", if_match=f'"delivery:{row["id"]}:{row["row_version"]}"',
+            idempotency_key="caption-and-image",
+        )
+    assert raised.value.details["code"] == "FANOUT_EDIT_FB_HANOI"
+    assert _rows(container)["fb_venho"] == row
+
+
+def test_unchecked_own_image_falls_back_to_fb_hanoi_without_ai_call(prepared):
+    container, _clock, qc = prepared
+    container.fan_out_posts.execute()
+    _choose_image(container, "fb_venho", "venho-photo", asset_id=_upload(container, "venho", (1600, 1200), (9, 9, 9)))
+    # Treat it as a library image: no existing report covers fb_hanoi's next caption.
+    container.fan_out_posts._accept_upload = None
+
+    _edit(container, "fb_hanoi", "Caption khác hẳn.")
+    calls = qc.calls
+    result = container.fan_out_posts.execute()
+    assert not result.failed and qc.calls == calls
+    rows = _rows(container)
+    assert rows["fb_venho"]["variant_id"] == rows["fb_hanoi"]["variant_id"]

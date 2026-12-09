@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -18,6 +19,7 @@ from growth_engine.application.errors import Conflict, PreconditionFailed
 from growth_engine.application.review.create_revision import CreateRevision, RevisionDraft
 from growth_engine.application.review.request_revision import EDITABLE_STATES
 from growth_engine.application.scheduling.reserve_target import ReserveTarget, TargetAlreadyReserved
+from growth_engine.domain.delivery.revision import normalize_caption
 from growth_engine.domain.delivery.states import DeliveryState
 from growth_engine.domain.kernel.errors import DomainError, ErrorCode
 from growth_engine.domain.media.media_policy import FACEBOOK_PHOTO_V1, INSTAGRAM_PHOTO_V1
@@ -441,10 +443,17 @@ class ContentJobsWorker:
         actor = _required(payload, "actor")
         with self._uow_factory().read_only() as tx:
             asset = tx.media.get_asset(asset_id)
+        reusable = None if asset is not None and asset.source_type == "upload" else self._reusable_rendition_qc(
+            asset_id, variant_id, caption, facts.snapshot_hash
+        )
         if asset is not None and asset.source_type == "upload":
             report = self._evaluate_qc.accept_upload(
                 variant_id=variant_id, caption=caption, facts=facts, actor=actor
             )
+        elif reusable is not None:
+            # Same original and caption already checked in another format (e.g. an Instagram copy
+            # choosing one of the post's Facebook images): carry the report, no paid call.
+            report = self._evaluate_qc.derive_for_rendition(source_report_id=reusable, variant_id=variant_id)
         else:
             report = self._evaluate_qc.execute(
                 variant_id=variant_id,
@@ -461,6 +470,18 @@ class ContentJobsWorker:
             draft=RevisionDraft(caption=caption, variant_id=variant_id),
             actor=actor,
         )
+
+    def _reusable_rendition_qc(self, asset_id: str, variant_id: str, caption: str, facts_hash: str) -> str | None:
+        caption_hash = hashlib.sha256(normalize_caption(caption).encode("utf-8")).hexdigest()
+        with self._uow_factory().read_only() as tx:
+            row = tx.connection.execute(
+                """SELECT q.id FROM qc_reports q JOIN media_variants v ON v.id=q.variant_id
+                   WHERE v.asset_id=? AND q.variant_id<>? AND q.caption_hash=? AND q.fact_snapshot_hash=?
+                     AND q.decision IN ('PASS','REVIEW') AND v.qc_status NOT IN ('FAIL','QUARANTINED')
+                   ORDER BY q.created_at DESC, q.id DESC LIMIT 1""",
+                (asset_id, variant_id, caption_hash, facts_hash),
+            ).fetchone()
+        return None if row is None else str(row["id"])
 
     def _complete(self, job_id: str, token: str, state: str, error: str | None) -> None:
         now_ms = self._clock.now_ms()

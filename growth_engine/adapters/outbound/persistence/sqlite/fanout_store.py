@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Callable, Sequence
 
 from growth_engine.application.content.fan_out import FanOutChild, FanOutSource
 from growth_engine.application.ports.uow import UnitOfWork
+from growth_engine.domain.delivery.revision import normalize_caption
 from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, SOURCE_CHANNEL_KEY, applies, is_fanout_child
 from growth_engine.domain.ops.incident import Incident, IncidentSeverity, IncidentState, incident_fingerprint
 
@@ -63,11 +65,18 @@ class SqliteFanOutStore:
                 f"""SELECT c.id AS channel_id, c.channel_key, c.platform, c.enabled,
                            st.id AS target_id, d.id AS delivery_id, d.state, d.row_version, d.package_id,
                            d.current_revision_id, fl.parent_delivery_id, fl.parent_revision_id,
-                           CASE WHEN d.id IS NULL THEN 0 ELSE {_LIVE_WORK} END AS live
+                           CASE WHEN d.id IS NULL THEN 0 ELSE {_LIVE_WORK} END AS live,
+                           cr.variant_id AS current_variant_id, cv.asset_id AS current_asset_id,
+                           ca.source_type='upload' AS current_asset_uploaded, pv.asset_id AS parent_asset_id
                     FROM channels c
                     LEFT JOIN slot_targets st ON st.slot_id=? AND st.channel_id=c.id
                     LEFT JOIN deliveries d ON d.target_id=st.id AND d.active=1
                     LEFT JOIN fanout_links fl ON fl.child_revision_id=d.current_revision_id
+                    LEFT JOIN delivery_revisions cr ON cr.id=d.current_revision_id
+                    LEFT JOIN media_variants cv ON cv.id=cr.variant_id
+                    LEFT JOIN media_assets ca ON ca.id=cv.asset_id
+                    LEFT JOIN delivery_revisions pr ON pr.id=fl.parent_revision_id
+                    LEFT JOIN media_variants pv ON pv.id=pr.variant_id
                     WHERE c.environment=? AND c.channel_key IN ({_CHILD_KEYS_SQL})
                     ORDER BY c.channel_key""",
                 (slot_id, self._environment),
@@ -168,6 +177,30 @@ class SqliteFanOutStore:
             ).fetchone()
         return None if row is None else str(row["id"])
 
+    def reusable_qc(self, asset_id: str, caption: str, package_id: str) -> tuple[str, str] | None:
+        """A passing report of any rendition of this original for this caption and the package facts."""
+        caption_hash = hashlib.sha256(normalize_caption(caption).encode("utf-8")).hexdigest()
+        with self._uow_factory().read_only() as tx:
+            row = tx.connection.execute(
+                """SELECT q.id, q.variant_id FROM qc_reports q
+                   JOIN media_variants v ON v.id=q.variant_id
+                   JOIN content_packages p ON p.id=?
+                   WHERE v.asset_id=? AND q.caption_hash=? AND q.fact_snapshot_hash=p.fact_snapshot_hash
+                     AND q.decision IN ('PASS','REVIEW') AND v.qc_status NOT IN ('FAIL','QUARANTINED')
+                   ORDER BY q.created_at DESC, q.id DESC LIMIT 1""",
+                (package_id, asset_id, caption_hash),
+            ).fetchone()
+        return None if row is None else (str(row["id"]), str(row["variant_id"]))
+
+    def package_facts(self, package_id: str) -> tuple[dict[str, object], str]:
+        with self._uow_factory().read_only() as tx:
+            row = tx.connection.execute(
+                "SELECT fact_snapshot_json, fact_snapshot_hash FROM content_packages WHERE id=?", (package_id,)
+            ).fetchone()
+        if row is None:
+            raise RuntimeError("fan-out package is missing")
+        return json.loads(str(row["fact_snapshot_json"])), str(row["fact_snapshot_hash"])
+
     def create_linked_revision(
         self,
         child_delivery_id: str,
@@ -239,10 +272,16 @@ class SqliteFanOutStore:
 
 
 def _child(row) -> FanOutChild:
+    keys = set(row.keys())
+    extra = {} if "current_variant_id" not in keys else {
+        "current_variant_id": row["current_variant_id"], "current_asset_id": row["current_asset_id"],
+        "current_asset_uploaded": bool(row["current_asset_uploaded"]),
+        "linked_parent_asset_id": row["parent_asset_id"],
+    }
     return FanOutChild(
         channel_id=row["channel_id"], channel_key=row["channel_key"], platform=row["platform"],
         enabled=bool(row["enabled"]), target_id=row["target_id"], delivery_id=row["delivery_id"],
         state=row["state"], row_version=row["row_version"], package_id=row["package_id"],
         current_revision_id=row["current_revision_id"], linked_parent_delivery_id=row["parent_delivery_id"],
-        linked_parent_revision_id=row["parent_revision_id"], has_live_work=bool(row["live"]),
+        linked_parent_revision_id=row["parent_revision_id"], has_live_work=bool(row["live"]), **extra,
     )

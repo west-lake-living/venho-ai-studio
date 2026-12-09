@@ -394,6 +394,9 @@ class WeeklyFakeStore:
     def never_reserved(self, slot_id: str) -> bool:
         return True
 
+    def slot_package_count(self, slot_id: str) -> int:
+        return 0
+
     def refresh_target(self, target_id: str):
         return next((target for target in self.targets if target.target_id == target_id), None)
 
@@ -404,7 +407,7 @@ class WeeklyFakePackages:
         self.clock = clock
         self.calls = 0
 
-    def create(self, slot_id: str, lane: str, *, excluded_topic_keys: tuple[str, ...]) -> LanePackage:
+    def create(self, slot_id: str, lane: str, *, excluded_topic_keys: tuple[str, ...], attempt: int = 0) -> LanePackage:
         self.calls += 1
         self.generator.result = DraftPackage(
             topic_key=f"weekly-topic-{slot_id}",

@@ -1291,6 +1291,7 @@ def build_container(
         create_revision=create_revision,
         revoke_approval=revoke_approval,
         clock=clock,
+        accept_upload=evaluate_qc.accept_upload,
     )
     queue_slot_generation = queue_slot_adapter.QueueSlotGeneration(
         uow_factory,

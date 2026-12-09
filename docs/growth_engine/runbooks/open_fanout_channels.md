@@ -34,9 +34,11 @@ NEXT=2026-12-11   # slot 09:00 kế tiếp
 - **Sửa hoặc thu hồi fb_hanoi sau khi duyệt.**
   - Bản chép bị chặn đăng ngay, vì enqueue kiểm link tới revision đã duyệt hiện hành của fb_hanoi.
   - Tick fan-out kế tiếp tạo lại bản chép theo revision mới (`DERIVE`) hoặc thu hồi duyệt (`REVOKE_CHILD`). Cần duyệt lại cả bundle.
-- **Sửa riêng một bản chép.**
-  - Bản chép đó bị chặn (`BLOCKED_CHILD_EDITED`) và không bao giờ được ghi đè.
-  - Muốn đăng thì sửa fb_hanoi.
+- **Đổi ảnh riêng cho từng Page** (từ bản sau `ea33fdeb`).
+  - Bản chép đổi/xoay ảnh được: chọn ảnh khác của bài hoặc tải ảnh lên. Bản IG tự dựng lại 4:5 từ ảnh đã chọn.
+  - Revision mới vẫn link tới đúng revision fb_hanoi cũ, nên duyệt riêng bản chép được và gate đăng vẫn kiểm như cũ. Cần duyệt lại bản chép vừa đổi.
+  - Khi fb_hanoi đổi (`DERIVE`), bản chép giữ ảnh riêng, chỉ lấy caption mới. Ảnh tải lên luôn giữ được. Ảnh khác chỉ giữ khi đã có QC đạt cho caption mới; không có thì quay về ảnh fb_hanoi (log `fan-out own image dropped`), không gọi AI.
+- **Sửa caption riêng một bản chép:** không làm được (`FANOUT_EDIT_FB_HANOI`). Bản chép nào bị sửa ngoài luồng này sẽ bị chặn (`BLOCKED_CHILD_EDITED`) và không bị ghi đè.
 - **Caption IG** vượt 2.200 ký tự hoặc 30 hashtag:
   - Không tạo bản IG. Nếu bản IG đã duyệt thì thu hồi duyệt.
   - Mở incident `FANOUT_IG_CAPTION_LIMIT`.
@@ -100,8 +102,8 @@ Trên VENHO OS → Lịch slot, bấm **"Mở duyệt nhóm"** ở đầu thẻ 
 - **Slot 11–21/12 (fb_hanoi đã `APPROVED`):**
   - fb_hanoi không còn ô tick (đã duyệt). "Mở duyệt nhóm" chỉ tick 2 bản chép.
   - Bấm Duyệt là đủ. Duyệt riêng từng bản chép cũng được, vì fb_hanoi đã duyệt đúng revision.
-- **Bản chép không có nút sửa caption, đổi/xoay ảnh hay Từ chối** (`FANOUT_EDIT_FB_HANOI`).
-  - Muốn đổi nội dung: sửa bài fb_hanoi. Tick fan-out kế tiếp tạo lại 2 bản chép, rồi duyệt lại cả nhóm.
+- **Bản chép không có nút sửa caption hay Từ chối** (`FANOUT_EDIT_FB_HANOI`); đổi ảnh thì được (xem trên).
+  - Muốn đổi nội dung: sửa bài fb_hanoi. Tick fan-out kế tiếp tạo lại 2 bản chép (giữ ảnh riêng nếu có), rồi duyệt lại cả nhóm.
   - Muốn bỏ đăng một Page cho một slot: dùng Huỷ trên bản chép đó.
 
 ## Bước 4 — kiểm tra gate 3 kênh cho slot kế tiếp

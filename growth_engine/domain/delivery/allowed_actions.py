@@ -20,8 +20,10 @@ _CONFLICT = ErrorCode.STATE_CONFLICT.value
 
 
 FANOUT_EDIT_FB_HANOI = "FANOUT_EDIT_FB_HANOI"
-# A fan-out copy changes only through fb_hanoi; editing it alone would block it for good.
-_FANOUT_LOCKED = frozenset({"edit_caption", "replace_image", "rotate_image", "reject"})
+# A copy's caption follows fb_hanoi (editing it alone would block it for good); each Page may
+# still publish its own image, which keeps the link to fb_hanoi's revision. Rejecting or
+# cancelling is done on fb_hanoi too: a cancelled copy would never take the replacement post.
+_FANOUT_LOCKED = frozenset({"edit_caption", "reject", "cancel"})
 
 
 def allowed_actions(
@@ -38,7 +40,7 @@ def allowed_actions(
 def _allowed_actions(delivery: Delivery, context: Mapping[str, object]) -> list[ActionView]:
     state = delivery.state
     if state is DeliveryState.DRAFT:
-        return [_action("cancel", guard_is_satisfied(state, DeliveryEvent.CANCEL, context))]
+        return [_action("cancel", _can_cancel(state, context))]
     if state is DeliveryState.IN_REVIEW:
         return [
             _action("approve", guard_is_satisfied(state, DeliveryEvent.APPROVE, context)),
@@ -46,7 +48,7 @@ def _allowed_actions(delivery: Delivery, context: Mapping[str, object]) -> list[
             _action("replace_image", True),
             _action("rotate_image", True),
             _action("reject", guard_is_satisfied(state, DeliveryEvent.REJECT, context)),
-            _action("cancel", guard_is_satisfied(state, DeliveryEvent.CANCEL, context)),
+            _action("cancel", _can_cancel(state, context)),
         ]
     if state is DeliveryState.APPROVED:
         editable = guard_is_satisfied(state, DeliveryEvent.CREATE_REVISION, context)
@@ -54,13 +56,13 @@ def _allowed_actions(delivery: Delivery, context: Mapping[str, object]) -> list[
             _action("revoke", guard_is_satisfied(state, DeliveryEvent.REVOKE, context)),
             _action("edit_caption", editable),
             _action("replace_image", editable),
-            _action("cancel", guard_is_satisfied(state, DeliveryEvent.CANCEL, context)),
+            _action("cancel", _can_cancel(state, context)),
         ]
     if state is DeliveryState.QUEUED:
         can_change = guard_is_satisfied(state, DeliveryEvent.REVOKE, context)
         return [
             _action("revoke", can_change),
-            _action("cancel", can_change and guard_is_satisfied(state, DeliveryEvent.CANCEL, context)),
+            _action("cancel", can_change and _can_cancel(state, context)),
         ]
     if state in {DeliveryState.EXECUTING, DeliveryState.REPORTED_PUBLISHED}:
         return [_action("open_post", _has_permalink(delivery, context))] if _has_permalink(delivery, context) else []
@@ -71,11 +73,17 @@ def _allowed_actions(delivery: Delivery, context: Mapping[str, object]) -> list[
             ActionView("view_reason", True),
             _action("safe_retry", guard_is_satisfied(state, DeliveryEvent.SAFE_RETRY, context)),
             _action("mark_failed", guard_is_satisfied(state, DeliveryEvent.MARK_FAILED_FINAL, context)),
-            _action("cancel", guard_is_satisfied(state, DeliveryEvent.CANCEL, context)),
+            _action("cancel", _can_cancel(state, context)),
         ]
     if state is DeliveryState.PUBLISHED and _has_permalink(delivery, context):
         return [ActionView("open_post", True)]
     return []
+
+
+def _can_cancel(state: DeliveryState, context: Mapping[str, object]) -> bool:
+    # The reason is typed when the button is pressed and checked again then; offering the button
+    # must not depend on it, or "Từ chối bài" never appears.
+    return guard_is_satisfied(state, DeliveryEvent.CANCEL, {**context, "reason": context.get("reason") or "pending"})
 
 
 def _action(action: str, enabled: bool) -> ActionView:

@@ -6,6 +6,8 @@ import re
 # (decision 11/11/2026: every FB slot goes to both Pages, Instagram follows from 09/12/2026).
 SOURCE_CHANNEL_KEY = "fb_hanoi"
 CHILD_CHANNEL_KEYS = ("fb_venho", "ig_venho")
+# Revisions written by the fan-out job carry their own link; every other writer inherits one.
+FANOUT_ACTOR = "growth-engine-fanout"
 
 # Only the production Pages follow fb_hanoi; test channels keep their own posts.
 FANOUT_ENVIRONMENTS = frozenset({"production"})

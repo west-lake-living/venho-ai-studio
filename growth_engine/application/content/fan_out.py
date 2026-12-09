@@ -4,13 +4,14 @@ import logging
 from dataclasses import dataclass, field
 from typing import Callable, Protocol, Sequence
 
+from growth_engine.application.dto import FactSnapshot
 from growth_engine.application.ports.clock import Clock
 from growth_engine.application.review.create_revision import RevisionDraft
-from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, instagram_caption_problems
+from growth_engine.domain.delivery.fanout import CHILD_CHANNEL_KEYS, FANOUT_ACTOR, instagram_caption_problems
 from growth_engine.domain.media.media_policy import INSTAGRAM_PHOTO_V1, MediaProfile
 
 
-ACTOR = "growth-engine-fanout"
+ACTOR = FANOUT_ACTOR
 _EDITABLE = frozenset({"DRAFT", "IN_REVIEW", "APPROVED"})
 
 
@@ -48,6 +49,16 @@ class FanOutChild:
     linked_parent_delivery_id: str | None
     linked_parent_revision_id: str | None
     has_live_work: bool
+    current_variant_id: str | None = None
+    current_asset_id: str | None = None
+    current_asset_uploaded: bool = False
+    linked_parent_asset_id: str | None = None
+
+    @property
+    def has_own_image(self) -> bool:
+        """Harry chose another image for this Page than the fb_hanoi revision it copies."""
+        return bool(self.current_asset_id and self.linked_parent_asset_id
+                    and self.current_asset_id != self.linked_parent_asset_id)
 
 
 @dataclass(frozen=True)
@@ -81,6 +92,8 @@ class FanOutStore(Protocol):
     def ensure_target(self, slot_id: str, channel_id: str, *, correlation_id: str, now_ms: int) -> str: ...
     def child_row_version(self, delivery_id: str) -> int: ...
     def find_variant(self, asset_id: str, transform_version: str) -> str | None: ...
+    def reusable_qc(self, asset_id: str, caption: str, package_id: str) -> tuple[str, str] | None: ...
+    def package_facts(self, package_id: str) -> tuple[dict[str, object], str]: ...
     def create_linked_revision(
         self,
         child_delivery_id: str,
@@ -115,6 +128,7 @@ class FanOutPosts:
         create_revision: object,
         revoke_approval: object,
         clock: Clock,
+        accept_upload: Callable[..., object] | None = None,
     ) -> None:
         self._store = store
         self._reserve_target = reserve_target
@@ -124,6 +138,7 @@ class FanOutPosts:
         self._create_revision = create_revision
         self._revoke = revoke_approval
         self._clock = clock
+        self._accept_upload = accept_upload
 
     def plan(self, *, include_disabled: bool = False) -> tuple[FanOutAction, ...]:
         now_ms = self._clock.now_ms()
@@ -250,13 +265,10 @@ class FanOutPosts:
             delivery_id = self._reserve_target.execute(
                 target_id, package_id=source.package_id, lane=source.lane, correlation_id=correlation_id
             ).id
-        variant_id = source.variant_id
-        if child.platform == "instagram":
-            version = self._transform_version(INSTAGRAM_PHOTO_V1)
-            variant_id = self._store.find_variant(source.asset_id, version) or self._prepare_variant.execute(
-                source.asset_id, INSTAGRAM_PHOTO_V1, version
-            ).id
-            self._derive_qc(source_report_id=source.qc_report_id, variant_id=variant_id)
+        # A Page keeps the image Harry chose for it; only the caption follows fb_hanoi.
+        variant_id = self._own_image_variant(child, source) if action.action == "DERIVE" else None
+        if variant_id is None:
+            variant_id = self._source_image_variant(child, source)
         self._store.create_linked_revision(
             delivery_id,
             parent_delivery_id=source.delivery_id,
@@ -270,6 +282,43 @@ class FanOutPosts:
             ),
             now_ms=now_ms,
         )
+
+    def _source_image_variant(self, child: FanOutChild, source: FanOutSource) -> str:
+        if child.platform != "instagram":
+            return source.variant_id
+        version = self._transform_version(INSTAGRAM_PHOTO_V1)
+        variant_id = self._store.find_variant(source.asset_id, version) or self._prepare_variant.execute(
+            source.asset_id, INSTAGRAM_PHOTO_V1, version
+        ).id
+        self._derive_qc(source_report_id=source.qc_report_id, variant_id=variant_id)
+        return variant_id
+
+    def _own_image_variant(self, child: FanOutChild, source: FanOutSource) -> str | None:
+        """The Page's own image, checked against fb_hanoi's new caption without any AI call.
+
+        Uploads skip the AI check as on every Page. Another image keeps its place only when an
+        existing report of the same original covers the new caption; otherwise the copy falls
+        back to fb_hanoi's image and Harry chooses again while re-approving.
+        """
+        if not child.has_own_image or child.current_variant_id is None or child.current_asset_id is None:
+            return None
+        variant_id = child.current_variant_id
+        if child.current_asset_uploaded and self._accept_upload is not None:
+            facts, facts_hash = self._store.package_facts(source.package_id)
+            self._accept_upload(variant_id=variant_id, caption=source.caption,
+                                facts=FactSnapshot(facts, facts_hash), actor=ACTOR)
+            return variant_id
+        reusable = self._store.reusable_qc(child.current_asset_id, source.caption, source.package_id)
+        if reusable is None:
+            logging.getLogger("growth_engine.jobs").warning(
+                "fan-out own image dropped: slot=%s channel=%s reason=no_qc_for_new_caption",
+                source.local_date, child.channel_key,
+            )
+            return None
+        report_id, report_variant_id = reusable
+        if report_variant_id != variant_id:
+            self._derive_qc(source_report_id=report_id, variant_id=variant_id)
+        return variant_id
 
     @staticmethod
     def _action(source: FanOutSource, child: FanOutChild, action: str, reason: str = "") -> FanOutAction:

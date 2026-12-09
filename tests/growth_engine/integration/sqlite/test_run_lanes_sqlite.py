@@ -40,9 +40,13 @@ class _PackageFactory:
         self.package = package
         self.uow_factory = uow_factory
         self.calls: list[tuple[str, str, tuple[str, ...]]] = []
+        self.attempts: list[int] = []
 
-    def create(self, slot_id: str, lane: str, *, excluded_topic_keys: tuple[str, ...]) -> LanePackage:
+    def create(
+        self, slot_id: str, lane: str, *, excluded_topic_keys: tuple[str, ...], attempt: int = 0
+    ) -> LanePackage:
         self.calls.append((slot_id, lane, excluded_topic_keys))
+        self.attempts.append(attempt)
         with self.uow_factory().begin_immediate() as tx:
             if tx.packages.get(self.package.package_id) is None:
                 tx.packages.save(_package(slot_id, self.package.package_id))
@@ -234,3 +238,9 @@ def test_sqlite_replacement_lane_rebuilds_only_superseded_target(tmp_path: Path)
     assert hanoi_states == ["SUPERSEDED", "DRAFT"]
     assert sum(row["channel_key"] == "fb_venho" for row in rows) == 0
     assert sum(row["channel_key"] == "ig_venho" for row in rows) == 0
+    assert package_factory.attempts == [1]
+
+    # Once the new post holds the target, later runs must not generate (and pay) again.
+    again = runner.run_replacement(horizon_days=1)
+    assert again.reserved_target_ids == ()
+    assert package_factory.attempts == [1]

@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from typing import Any
 
 from growth_engine.application.errors import Conflict, NotFound, PreconditionFailed
-from growth_engine.domain.delivery.fanout import is_fanout_child
+from growth_engine.domain.delivery.fanout import FANOUT_ACTOR, is_fanout_child
 from growth_engine.application.ports.clock import IdGenerator
 from growth_engine.application.queries.delivery_views import ReviewImageOption, ReviewSnapshotData
 from growth_engine.application.review.create_revision import RevisionContext, RevisionDraft, RevisionWrite
@@ -214,6 +214,15 @@ class SqliteReviewStore:
                     created_by=write.actor,
                     created_at_ms=write.created_at_ms,
                 )
+                if write.actor != FANOUT_ACTOR and write.context.current_revision is not None:
+                    _carry_fanout_link(
+                        tx.connection,
+                        delivery_id=delivery_id,
+                        previous_revision_id=str(write.context.current_revision.payload.get("revision_id")),
+                        revision_id=revision_id,
+                        caption=str(payload["caption"]),
+                        now_ms=write.created_at_ms,
+                    )
                 if write.revocation is not None:
                     tx.deliveries.save_approval(write.revocation)
                 if write.cancel_open_command:
@@ -374,19 +383,47 @@ class SqliteReviewStore:
             )
 
 
+def _carry_fanout_link(
+    connection: Any, *, delivery_id: str, previous_revision_id: str, revision_id: str, caption: str, now_ms: int
+) -> None:
+    """Keep a fan-out copy linked to the same fb_hanoi revision when only its image changed.
+
+    The caption must still equal fb_hanoi's; any other edit leaves the copy unlinked, which
+    blocks approval and publishing exactly as before.
+    """
+    link = connection.execute(
+        """SELECT fl.parent_delivery_id, fl.parent_revision_id, pr.caption AS parent_caption
+           FROM fanout_links fl JOIN delivery_revisions pr ON pr.id=fl.parent_revision_id
+           WHERE fl.child_revision_id=? AND fl.child_delivery_id=?""",
+        (previous_revision_id, delivery_id),
+    ).fetchone()
+    if link is None or link["parent_caption"] != caption:
+        return
+    connection.execute(
+        """INSERT INTO fanout_links
+           (child_revision_id, child_delivery_id, parent_delivery_id, parent_revision_id, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        (revision_id, delivery_id, link["parent_delivery_id"], link["parent_revision_id"], now_ms),
+    )
+
+
 def _image_options(
     connection: Any, source_snapshot_json: str, current: MediaVariant | None, current_source: str | None
 ) -> tuple[ReviewImageOption, ...]:
-    """Checked images drafted for this post, in the format its channel publishes."""
+    """Checked images drafted for this post, preferably in the format its channel publishes.
+
+    An Instagram fan-out copy starts with only its own 4:5 rendition; the post's other images
+    are offered in their Facebook format and rendered to 4:5 when chosen.
+    """
     if current is None:
         return ()
     options: list[ReviewImageOption] = []
     for image in package_images(source_snapshot_json):
         row = connection.execute(
             """SELECT id, sha256, qc_status FROM media_variants
-               WHERE asset_id=? AND transform_version=? AND qc_status IN ('PASS','REVIEW')
-               ORDER BY id=? DESC, created_at DESC LIMIT 1""",
-            (image["asset_id"], current.transform_version, current.id),
+               WHERE asset_id=? AND qc_status IN ('PASS','REVIEW')
+               ORDER BY id=? DESC, transform_version=? DESC, created_at DESC LIMIT 1""",
+            (image["asset_id"], current.id, current.transform_version),
         ).fetchone()
         if row is not None:
             options.append(ReviewImageOption(

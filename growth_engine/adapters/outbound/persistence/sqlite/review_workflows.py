@@ -15,7 +15,7 @@ from growth_engine.application.review.approve_group import (
     ApprovalItem,
 )
 from growth_engine.application.review.cancel_delivery import CancelWrite
-from growth_engine.application.review.reject_revision import RejectContext, RejectionWrite
+from growth_engine.application.review.reject_revision import RejectContext, RejectionWrite, ReplaceMode
 from growth_engine.application.review.revoke_approval import RevokeWrite
 from growth_engine.application.scheduling.reschedule_slot import (
     RescheduleContext,
@@ -74,7 +74,8 @@ class SqliteReviewWorkflowStore:
                 "state": write.updated_delivery.state.value,
                 "updated_at": write.created_at_ms,
             }
-            if write.replacement_delivery_id is not None:
+            if write.replace_mode is ReplaceMode.NEW_TOPIC:
+                # Frees the target; the replacement lane reserves it with a new package.
                 fields.update({"active": 0, "active_approval_id": None})
             version = tx.cas_update(
                 "deliveries", delivery_id,
@@ -83,16 +84,6 @@ class SqliteReviewWorkflowStore:
             )
             if version != write.updated_delivery.row_version:
                 raise Conflict("Delivery version không khớp lần từ chối.")
-            if write.replacement_delivery_id is not None:
-                replacement = Delivery(write.replacement_delivery_id, DeliveryState.DRAFT)
-                tx.deliveries.save(
-                    replacement,
-                    target_id=current["target_id"],
-                    channel_id=current["channel_id"],
-                    package_id=current["package_id"],
-                    created_at_ms=write.created_at_ms,
-                    updated_at_ms=write.created_at_ms,
-                )
             if write.job_id is not None and write.job_kind is not None:
                 self._save_job(
                     tx,

@@ -53,6 +53,11 @@ class SqliteRunLanesStore:
         delivery_filter = "d.id IS NULL" if lane in {"weekly", "fast"} else "d.state='SUPERSEDED'"
         delivery_state_filter = "d2.active=1" if lane in {"weekly", "fast"} else "d2.state='SUPERSEDED'"
         fanout_filter = f"AND c0.channel_key NOT IN ({_FANOUT_CHILD_KEYS})" if applies(self._environment) else ""
+        # A replacement target must be free: once the new post is reserved the old SUPERSEDED row stays.
+        free_filter = (
+            "AND NOT EXISTS(SELECT 1 FROM deliveries d4 WHERE d4.target_id=st.id AND d4.active=1)"
+            if lane == "replacement" else ""
+        )
         with self._uow_factory().read_only() as tx:
             rows = tx.connection.execute(
                 f"""SELECT st.id AS target_id, st.slot_id, st.channel_id, s.lane,
@@ -68,6 +73,7 @@ class SqliteRunLanesStore:
                       AND EXISTS(SELECT 1 FROM channels c0 WHERE c0.id=st.channel_id
                         AND c0.enabled=1 AND c0.environment=? {fanout_filter})
                       AND ({delivery_filter})
+                      {free_filter}
                     ORDER BY s.scheduled_at, st.slot_id, st.channel_id""",
                 (now_ms, until_ms, self._environment),
             ).fetchall()
@@ -81,6 +87,13 @@ class SqliteRunLanesStore:
                 (since_ms, exclude_slot_id, exclude_slot_id),
             ).fetchall()
         return tuple(str(row[0]) for row in rows)
+
+    def slot_package_count(self, slot_id: str) -> int:
+        with self._uow_factory().read_only() as tx:
+            row = tx.connection.execute(
+                "SELECT count(*) FROM content_packages WHERE slot_id=?", (slot_id,)
+            ).fetchone()
+        return int(row[0])
 
     def never_reserved(self, slot_id: str) -> bool:
         with self._uow_factory().read_only() as tx:

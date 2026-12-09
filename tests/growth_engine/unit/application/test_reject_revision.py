@@ -26,19 +26,17 @@ def test_reject_none_records_reject_without_replacement_job() -> None:
     assert store.write.updated_delivery.state is DeliveryState.IN_REVIEW
 
 
-def test_reject_revise_enqueues_revision_job() -> None:
+def test_reject_revise_is_refused_because_no_worker_writes_it() -> None:
     store = _RejectStore()
-    RejectRevision(store, FakeClock(500), SeqIds("reject")).execute(
-        "delivery-1", revision_id="revision-1", reason="Revise the caption.",
-        replace_mode=ReplaceMode.REVISE, actor="operator-1",
-    )
-
-    assert store.write is not None
-    assert store.write.job_kind == "revise"
-    assert store.write.replacement_delivery_id is None
+    with pytest.raises(ValueError, match="REVISE"):
+        RejectRevision(store, FakeClock(500), SeqIds("reject")).execute(
+            "delivery-1", revision_id="revision-1", reason="Revise the caption.",
+            replace_mode=ReplaceMode.REVISE, actor="operator-1",
+        )
+    assert store.write is None
 
 
-def test_reject_new_topic_supersedes_and_creates_replacement_in_one_write() -> None:
+def test_reject_new_topic_only_supersedes_and_leaves_the_target_to_the_replacement_lane() -> None:
     store = _RejectStore()
     result = RejectRevision(store, FakeClock(500), SeqIds("reject")).execute(
         "delivery-1", revision_id="revision-1", reason="Use a different topic.",
@@ -47,8 +45,8 @@ def test_reject_new_topic_supersedes_and_creates_replacement_in_one_write() -> N
 
     assert result.delivery_state is DeliveryState.SUPERSEDED
     assert store.write is not None
-    assert store.write.job_kind == "new_topic"
-    assert store.write.replacement_delivery_id == "reject-3"
+    assert store.write.job_kind is None
+    assert store.write.replacement_delivery_id is None
 
 
 def test_revoke_approval_moves_queued_delivery_to_review_and_cancels_open_command() -> None:

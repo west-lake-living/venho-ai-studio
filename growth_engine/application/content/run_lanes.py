@@ -11,6 +11,7 @@ from growth_engine.domain.delivery.states import LIVE, DeliveryState
 
 
 _TOPIC_DEDUPE_MS = 120 * 24 * 60 * 60 * 1000
+_MAX_REPLACEMENTS = 3
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class RunLanesStore(Protocol):
     def select_targets(self, lane: str, *, now_ms: int, horizon_days: int) -> Sequence[LaneTarget]: ...
     def list_recent_topic_keys(self, since_ms: int, *, exclude_slot_id: str | None = None) -> Sequence[str]: ...
     def never_reserved(self, slot_id: str) -> bool: ...
+    def slot_package_count(self, slot_id: str) -> int: ...
     def refresh_target(self, target_id: str) -> LaneTarget | None: ...
 
 
@@ -141,7 +143,16 @@ class RunLanes:
                 self._store.list_recent_topic_keys(since_ms, exclude_slot_id=slot_id if fresh else None)
             )
             excluded = tuple(sorted(recent_topics))
-            package = self._packages.create(slot_id, slot_lane, excluded_topic_keys=excluded)
+            attempt = 0
+            if lane == "replacement":
+                # A rejected topic sits in recent_topics, but attempt 0 would hand back that same
+                # package (same idempotency key). Each replacement gets its own key, capped so a
+                # writer that keeps repeating topics cannot keep paying.
+                attempt = self._store.slot_package_count(slot_id)
+                if attempt > _MAX_REPLACEMENTS:
+                    duplicate_slots.append(slot_id)
+                    continue
+            package = self._packages.create(slot_id, slot_lane, excluded_topic_keys=excluded, attempt=attempt)
             if fresh and package.topic_key in recent_topics:
                 package = self._packages.create(
                     slot_id, slot_lane, excluded_topic_keys=excluded, attempt=1

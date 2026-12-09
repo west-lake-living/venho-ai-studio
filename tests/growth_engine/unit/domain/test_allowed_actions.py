@@ -75,3 +75,19 @@ def test_open_post_is_shown_only_when_permalink_exists() -> None:
     assert len(actions) == 1
     assert actions[0].action == "open_post"
     assert actions[0].enabled is True
+
+
+def test_cancel_is_offered_before_a_reason_is_typed() -> None:
+    # The review snapshot never carries a reason; requiring one hid "Từ chối bài" for every post.
+    context = {"no_execution_live": True, "revision_is_current": True}
+    views = {view.action: view.enabled for view in allowed_actions(Delivery("d", DeliveryState.IN_REVIEW), context)}
+    assert views["cancel"] is True
+    assert views["reject"] is True
+
+
+def test_fanout_copy_cannot_be_rejected_or_cancelled_on_its_own() -> None:
+    context = {"no_execution_live": True, "revision_is_current": True, "fanout_child": True}
+    views = {view.action: view for view in allowed_actions(Delivery("d", DeliveryState.IN_REVIEW), context)}
+    assert not views["cancel"].enabled and views["cancel"].reason_code == "FANOUT_EDIT_FB_HANOI"
+    assert not views["reject"].enabled
+    assert views["replace_image"].enabled

@@ -111,7 +111,7 @@ def test_sqlite_approval_batch_is_atomic_idempotent_and_never_queues_publish(tmp
         assert tx.connection.execute("SELECT count(*) FROM jobs").fetchone()[0] == 0
 
 
-def test_sqlite_reject_new_topic_supersedes_and_queues_replacement_job(tmp_path: Path) -> None:
+def test_sqlite_reject_new_topic_supersedes_and_frees_the_target(tmp_path: Path) -> None:
     _, uow_factory, _, _, _, revision = _in_review(tmp_path)
     store = SqliteReviewWorkflowStore(uow_factory, SeqIds("workflow"))
     result = RejectRevision(store, FakeClock(2_000), SeqIds("reject")).execute(
@@ -120,19 +120,20 @@ def test_sqlite_reject_new_topic_supersedes_and_queues_replacement_job(tmp_path:
     )
 
     assert result.delivery_state is DeliveryState.SUPERSEDED
-    assert result.replacement_delivery_id is not None
+    assert result.replacement_delivery_id is None
     with uow_factory().read_only() as tx:
-        old = tx.deliveries.get("delivery-synthetic")
-        new = tx.deliveries.get(result.replacement_delivery_id)
-        job = tx.connection.execute(
-            "SELECT kind, lane FROM jobs WHERE business_key LIKE '%new_topic'"
+        old = tx.connection.execute(
+            "SELECT state, active, active_approval_id FROM deliveries WHERE id='delivery-synthetic'"
         ).fetchone()
+        active = tx.connection.execute("SELECT count(*) FROM deliveries WHERE active=1").fetchone()[0]
+        jobs = tx.connection.execute("SELECT count(*) FROM jobs").fetchone()[0]
         rejection = tx.connection.execute(
             "SELECT decision, reason FROM approval_decisions WHERE decision='REJECT'"
         ).fetchone()
-    assert old is not None and old.state is DeliveryState.SUPERSEDED
-    assert new is not None and new.state is DeliveryState.DRAFT
-    assert (job["kind"], job["lane"]) == ("new_topic", "jobs")
+    # The replacement lane finds this free target; no job kind nobody runs is queued.
+    assert (old["state"], old["active"], old["active_approval_id"]) == ("SUPERSEDED", 0, None)
+    assert active == 0
+    assert jobs == 0
     assert rejection["reason"] == "Synthetic new topic"
 
 

@@ -44,8 +44,8 @@ class RejectionWrite:
 class RejectionStore(Protocol):
     """CAS the delivery and apply rejection/replacement atomically with audit.
 
-    NEW_TOPIC supersedes the old delivery and creates a DRAFT on the same target in
-    this transaction (D23); REVISE/NEW_TOPIC enqueue their job in this transaction.
+    NEW_TOPIC supersedes the old delivery and frees its target; the replacement lane
+    reserves the target again with a new package.
     """
 
     def load_context(self, delivery_id: str) -> RejectContext | None: ...
@@ -84,6 +84,8 @@ class RejectRevision:
             raise ValueError("reason, actor and correlation_id are required")
         if not isinstance(replace_mode, ReplaceMode):
             raise ValueError("replace_mode must be a ReplaceMode")
+        if replace_mode is ReplaceMode.REVISE:
+            raise ValueError("REVISE has no worker; edit the caption instead")
         context = self._store.load_context(delivery_id)
         if context is None:
             raise NotFound("Không tìm thấy bài cần từ chối.")
@@ -113,15 +115,11 @@ class RejectRevision:
             created_at_ms=now_ms,
             reason=reason,
         )
-        job_kind = {
-            ReplaceMode.NONE: None,
-            ReplaceMode.REVISE: "revise",
-            ReplaceMode.NEW_TOPIC: "new_topic",
-        }[replace_mode]
-        job_id = self._ids.new_id() if job_kind else None
-        replacement_delivery_id = (
-            self._ids.new_id() if replace_mode is ReplaceMode.NEW_TOPIC else None
-        )
+        # NEW_TOPIC only supersedes: the replacement lane (every 15 minutes) writes a new
+        # package for the freed target, skipping every topic this slot already had.
+        job_kind = None
+        job_id = None
+        replacement_delivery_id = None
         write = RejectionWrite(
             context=context,
             updated_delivery=updated_delivery,

@@ -269,6 +269,9 @@ class FakeLaneStore:
     def never_reserved(self, slot_id: str) -> bool:
         return getattr(self, "fresh", False)
 
+    def slot_package_count(self, slot_id: str) -> int:
+        return getattr(self, "package_count", 1)
+
     def refresh_target(self, target_id: str) -> LaneTarget | None:
         self.refreshed.append(target_id)
         return self.targets.get(target_id)
@@ -391,19 +394,49 @@ def test_unreserved_slot_with_a_duplicate_topic_gets_exactly_one_retry():
         assert [call[1] for call in reserve.calls] == (["p2"] if reserved else [])
 
 
-def test_slot_with_delivery_history_and_replacement_lane_never_retry():
+def test_slot_with_delivery_history_never_retries_a_repeated_topic():
     clock = FakeClock(datetime(2026, 11, 4, 4, 0, tzinfo=timezone.utc))
-    for run, fresh in (("run_fast", False), ("run_replacement", True)):
-        store = FakeLaneStore(
-            [_target("target-a", "fb_hanoi", state=DeliveryState.SUPERSEDED, lane="regular")],
-            recent=("topic-recent",),
-        )
-        store.fresh = fresh
-        packages = FakePackageFactory([LanePackage("p1", "topic-recent")])
-        result = getattr(_runner(store, packages, FakeReserveTarget(), clock), run)(horizon_days=14)
-        assert packages.attempts == [0]
-        assert store.excluded_slots == [None]
-        assert result.duplicate_topic_slot_ids == ("slot-1",)
+    store = FakeLaneStore(
+        [_target("target-a", "fb_hanoi", state=DeliveryState.SUPERSEDED, lane="regular")],
+        recent=("topic-recent",),
+    )
+    packages = FakePackageFactory([LanePackage("p1", "topic-recent")])
+    result = _runner(store, packages, FakeReserveTarget(), clock).run_fast(horizon_days=14)
+    assert packages.attempts == [0]
+    assert store.excluded_slots == [None]
+    assert result.duplicate_topic_slot_ids == ("slot-1",)
+
+
+def test_replacement_asks_for_a_new_package_and_never_retries_a_repeat():
+    # attempt 0 is the rejected package's own key; reusing it would return the rejected topic.
+    clock = FakeClock(datetime(2026, 11, 4, 4, 0, tzinfo=timezone.utc))
+    store = FakeLaneStore(
+        [_target("target-a", "fb_hanoi", state=DeliveryState.SUPERSEDED, lane="regular")],
+        recent=("topic-rejected",),
+    )
+    store.fresh = True
+    store.package_count = 1
+    packages = FakePackageFactory([LanePackage("p2", "topic-rejected")])
+    result = _runner(store, packages, FakeReserveTarget(), clock).run_replacement(horizon_days=14)
+    assert packages.attempts == [1]
+    assert packages.requests[0][2] == ("topic-rejected",)
+    assert store.excluded_slots == [None]
+    assert result.duplicate_topic_slot_ids == ("slot-1",)
+
+
+def test_replacement_stops_paying_after_three_new_packages_for_a_slot():
+    clock = FakeClock(datetime(2026, 11, 4, 4, 0, tzinfo=timezone.utc))
+    store = FakeLaneStore(
+        [_target("target-a", "fb_hanoi", state=DeliveryState.SUPERSEDED, lane="regular")],
+        recent=(),
+    )
+    store.package_count = 4
+    packages = FakePackageFactory([])
+    reserve = FakeReserveTarget()
+    result = _runner(store, packages, reserve, clock).run_replacement(horizon_days=14)
+    assert packages.requests == []
+    assert reserve.calls == []
+    assert result.duplicate_topic_slot_ids == ("slot-1",)
 
 
 def test_replacement_lane_never_replaces_target_with_live_execution_or_published_delivery():

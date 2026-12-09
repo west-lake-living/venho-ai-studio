@@ -153,7 +153,7 @@ class DashboardApi:
                 delivery_id,
                 revision_id=revision_id,
                 reason=_required_string(payload, "reason"),
-                replace_mode=ReplaceMode(str(payload.get("replace_mode", "NONE")).upper()),
+                replace_mode=_replace_mode(payload),
                 actor=actor,
                 correlation_id=correlation_id,
             )
@@ -181,6 +181,7 @@ class DashboardApi:
             }
         if operation == "delivery.cancel":
             delivery_id = _required_string(payload, "delivery_id")
+            self._refuse_fanout_edit(delivery_id)
             self._check_version("delivery", delivery_id, if_match)
             result = self._cancel_delivery.execute(
                 delivery_id,
@@ -285,7 +286,8 @@ class DashboardApi:
         self, payload: dict[str, object], actor: str, if_match: str | None, idempotency_key: str | None
     ) -> dict[str, object]:
         delivery_id = _required_string(payload, "delivery_id")
-        self._refuse_fanout_edit(delivery_id)
+        # A fan-out copy may change its own image; its caption still comes only from fb_hanoi.
+        fanout_child = self._fanout_child is not None and bool(self._fanout_child(delivery_id))
         expected = self._check_version("delivery", delivery_id, if_match)
         if not idempotency_key:
             raise ValueError("Idempotency-Key is required")
@@ -297,6 +299,7 @@ class DashboardApi:
             asset_id=_optional_string(payload.get("asset_id")),
             actor=actor,
             idempotency_key=idempotency_key,
+            caption_locked=fanout_child,
         )
         return {
             "delivery_id": result.delivery_id,
@@ -414,3 +417,14 @@ def _required_string(payload: Mapping[str, object], key: str) -> str:
 
 def _optional_string(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _replace_mode(payload: Mapping[str, Any]) -> ReplaceMode:
+    try:
+        mode = ReplaceMode(str(payload.get("replace_mode", "NONE")).upper())
+    except ValueError as error:
+        raise ValueError("replace_mode must be NONE or NEW_TOPIC") from error
+    if mode is ReplaceMode.REVISE:
+        # No worker writes a same-topic rewrite; edit the caption instead of queuing a job nobody runs.
+        raise ValueError("replace_mode REVISE is not supported; edit the caption instead")
+    return mode
