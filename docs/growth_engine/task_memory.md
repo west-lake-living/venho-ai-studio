@@ -36,3 +36,9 @@
 - From 30/11/2026 Harry approves future posts every Monday, never on Sunday. A Monday session must also cover the following Monday's 09:00 post, which publishes before that day's review.
 
 - 2026-11-30: `delivery.reject` is not a discard: the state machine keeps the post IN_REVIEW (D04), and nothing consumes `revise`/`new_topic` jobs (NEW_TOPIC would leave an empty DRAFT). To drop a post, use `cancel`; the slot is not refilled.
+
+### 2026-12-09 — Saturday events: lessons
+- A new rule that keys "decided" on candidate rows misses slots written before the rule existed. Check the existing approved posts on production before deploying a new gate. Here, 12/12 and 19/12 would have triggered a paid scan and a false alert; fixed by skipping slots that already have an active package.
+- "Từ chối + đổi chủ đề" re-ideates only. To post a specific event on an already-written slot, edit the caption by hand.
+- Stacked PRs: after merging the base PR, wait until GitHub retargets the child to `main` before merging it, or the child lands on the base branch (#38 did; re-landed as #39). Check `compare main...<sha>` before deploying.
+- venho-os on the server auto-deploys `origin/main` every 15 minutes (`venho-os-deploy.timer`). `systemctl --user start venho-os-deploy.service` deploys immediately.

@@ -409,3 +409,19 @@ The plan snapshot and code-delta table were refreshed to include the production 
 - **No-authorize alert:** send a Telegram alert when a slot is 10 minutes past its time with a dispatched command and no authorize.
 - **Authorize-deny canary:** an official check that drives scenario 5868920 past the common filter to an authorize call that is always denied, so nothing is posted. Replaying an EXPIRED delivery cannot do this, because the media link has expired and Make stops at F1.
 - **Blueprint naming:** the Make blueprint generator must not give production scenarios a TEST frame name; 5868920 used to share the name of 6924867.
+
+### GC2 — Saturday slot = human-verified real weekend event (2026-12-09)
+**Status:** DEPLOYED with Harry's approval on 2026-12-09 evening: engine `71e41f26`, then fix `dd428abb` (current release). venho-os `b8efbc1` (PR #37 + #38, re-landed on `main` as #39). Harry: every Saturday post must be a real culture or sport event in Hanoi on that weekend, and is written only after Harry verifies it. Generic posts are banned.
+**Change:**
+- `saturday scan` reads Tavily, Google News, RSS (VnExpress giải trí/thể thao, Hà Nội Mới văn hoá) and the Tây Hồ ward page. It runs at MON/THU 07:00 and is gated by `recurring_generation`.
+- One Gemini call extracts name, date, time, venue and source. Events are kept only if they are culture/sport in Hanoi, pass brand safety (`blocked_terms`) and fall on the slot's Sat–Sun. Distance is straight-line. Up to 8 events become `weekend_event` candidates. Config: `config/projects/venho_hotel/research/saturday_events.yaml`.
+- Harry approves an event in VENHO OS (Lịch tab → "Sự kiện Thứ 7"; approval needs the "đã mở nguồn và kiểm" tick, recorded as `verified_by_human`).
+- The `special` lane waits until there is an approved event, or a skip/fallback chosen with `venho-engine saturday skip|fallback --date … --operator-confirmed skip:DATE|fallback:DATE`. When the post is written, the event is marked USED.
+- The writer gets `verified_events`. QC blocks approval (FACT_EXPIRED) if the event is outside the slot's weekend. The review warns on a missing name/date/time/venue, on an invented price, and shows a DỰ PHÒNG badge.
+- THU 12:00: if nothing is decided, send one alert to Harry; never write a generic post.
+- Fix `dd428abb`: slots that already have a post (12/12, 19/12, written before the rule) are skipped by both the scan and the alert.
+- Runbook: `docs/growth_engine/runbooks/saturday_events.md`.
+**Verify:** `tests/growth_engine` 875 passed; venho-os 4 new vitest pass, same 8 baseline failures as main. After deploy: doctor PASS (2 usual WARN), 3 units active, `saturday status` and the candidates API answer. On the production DB (read-only), the new query returns no open Saturday slot. 11–19/12 deliveries are unchanged (APPROVED, `LIVE_MANUAL`).
+**Left:**
+- The first real scan is MON 14/12 07:00 for slot 26/12. It is paid and has never run against live sources: check the candidate quality and the Gemini extraction.
+- `sovhtt.hanoi.gov.vn` is unreachable, and the Hanoi Times RSS returns 401 (only Google News `site:` covers them). Nominatim is weak for venue names; consider filling `venues:`.
