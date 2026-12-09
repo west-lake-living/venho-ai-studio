@@ -146,6 +146,10 @@ def test_known_event_keys_and_saturday_slots(tmp_path: Path) -> None:
     assert store.known_event_keys(["evt-known", "evt-new"]) == {"evt-known"}
     assert store.saturday_slots(scheduled_at - 1, scheduled_at + 1) == ()
     _make_special(uow_factory, slot_id)
+    # The fixture slot already has a written post: no scan, no Thursday alert.
+    assert store.saturday_slots(scheduled_at - 1, scheduled_at + 1) == ()
+    with uow_factory().begin_immediate() as tx:
+        tx.connection.execute("UPDATE deliveries SET active=0, state='SUPERSEDED' WHERE id='delivery-synthetic'")
     assert store.saturday_slots(scheduled_at - 1, scheduled_at + 1) == ((slot_id, scheduled_at),)
 
 

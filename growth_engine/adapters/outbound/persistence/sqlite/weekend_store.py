@@ -28,11 +28,15 @@ class SqliteWeekendStore:
         self._project_id = project_id
 
     def saturday_slots(self, start_ms: int, end_ms: int) -> Sequence[tuple[str, int]]:
+        # Only slots still waiting for a post: one already written (and maybe approved) needs no scan or alert.
         with self._uow_factory().read_only() as tx:
             rows = tx.connection.execute(
                 f"""SELECT id, scheduled_at FROM slots
                     WHERE project_id=? AND lane IN ({','.join('?' for _ in _EVENT_LANES)})
                       AND cancelled_at IS NULL AND scheduled_at BETWEEN ? AND ?
+                      AND NOT EXISTS (
+                          SELECT 1 FROM slot_targets st JOIN deliveries d ON d.target_id = st.id
+                          WHERE st.slot_id = slots.id AND d.active = 1 AND d.package_id IS NOT NULL)
                     ORDER BY scheduled_at""",
                 (self._project_id, *_EVENT_LANES, start_ms, end_ms),
             ).fetchall()
