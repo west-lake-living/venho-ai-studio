@@ -1,0 +1,84 @@
+version: 1
+# Saturday slot = one real culture or sport event in Hanoi on that weekend,
+# verified by Harry before anything is written (Harry, 2026-12-09).
+# Policy: docs/growth_engine/policies/saturday_event_policy.md
+#
+# Research runs Monday 07:00 and Thursday 07:00 ICT; the 12:00 Thursday check
+# alerts Harry when no event is approved. Both are jobs-lane tasks.
+
+# Approximate position of 181 Nguyễn Đình Thi (OpenStreetMap street-level,
+# ±0.5 km). Distances are straight-line ("đường chim bay").
+hotel:
+  lat: 21.0426
+  lon: 105.8260
+
+max_candidates: 8
+gemini_model: gemini-flash-latest
+
+# Paid: one request per query, at most max_queries per scan (2 scans a week).
+tavily:
+  enabled: true
+  max_queries: 6
+  max_results: 8
+  queries:
+    - "sự kiện văn hóa Hà Nội {saturday}/{year}"
+    - "lịch biểu diễn hòa nhạc Hà Nội cuối tuần {saturday} {sunday}"
+    - "giải đấu thể thao Hà Nội {saturday}/{year}"
+    - "lễ hội Hà Nội cuối tuần {saturday}"
+    - "Hanoi events this weekend {saturday}/{year}"
+    - "Sở Văn hóa và Thể thao Hà Nội sự kiện tháng"
+
+# Free. Hanoi Times blocks RSS (401), so it is searched through Google News.
+google_news:
+  window_days: 14
+  max_results_per_query: 15
+  queries:
+    - '"Hồ Tây" sự kiện'
+    - '"Tây Hồ" lễ hội'
+    - 'Hà Nội hòa nhạc cuối tuần'
+    - 'Hà Nội triển lãm khai mạc'
+    - 'Hà Nội giải chạy'
+    - 'site:hanoitimes.vn Hanoi festival'
+    - 'site:hanoimoi.vn lễ hội'
+
+rss_feeds:
+  - url: https://vnexpress.net/rss/giai-tri.rss
+    source_name: VnExpress Giải trí
+    keywords: [Hà Nội, Hồ Tây, Tây Hồ]
+  - url: https://vnexpress.net/rss/the-thao.rss
+    source_name: VnExpress Thể thao
+    keywords: [Hà Nội, Mỹ Đình, Hàng Đẫy]
+  - url: https://hanoimoi.vn/rss/van-hoa
+    source_name: Hà Nội Mới – Văn hóa
+
+official_pages:
+  - url: https://tayho.hanoi.gov.vn/van-hoa-xa-hoi
+    path_prefix: /van-hoa-xa-hoi/
+    source_name: Cổng TTĐT phường Tây Hồ
+
+# Distances for venues the geocoder cannot place. Add a venue the first time
+# Harry approves an event there (coordinates from Google Maps).
+venues: []
+
+# Free OpenStreetMap lookup by address; only street/building-level matches are
+# used. Anything vaguer leaves the distance empty for Harry to check.
+geocode:
+  enabled: true
+
+# Brand safety (brand_safety.yaml forbids politics, military, sensitive religion).
+# Matched with or without accents against the event name and venue.
+blocked_terms:
+  - quốc phòng
+  - quân sự
+  - quân đội
+  - duyệt binh
+  - diễu binh
+  - vũ khí
+  - đại hội đảng
+  - chính trị
+  - bầu cử
+  - kỷ niệm ngày thành lập đảng
+  - lễ cầu siêu
+  - tôn giáo
+  - biểu tình
+  - tưởng niệm

@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Callable
 
 from growth_engine.application.errors import Conflict, NotFound
 from growth_engine.application.queries.delivery_views import ReviewDataReader
 from growth_engine.domain.content.caption_checks import caption_warnings
+from growth_engine.domain.content.weekend_event import (
+    EVENT_SOURCE,
+    FALLBACK_SOURCE,
+    WeekendEvent,
+    event_caption_warnings,
+)
 from growth_engine.domain.delivery.allowed_actions import allowed_actions
 
 
@@ -30,6 +37,7 @@ class ReviewSnapshot:
     image_options: tuple[dict[str, object], ...] = ()
     caption_warnings: tuple[str, ...] = ()
     pending_revision_job_id: str | None = None
+    weekend: dict[str, object] | None = None
 
 
 class BuildReviewSnapshot:
@@ -109,10 +117,27 @@ class BuildReviewSnapshot:
                 }
                 for option in data.image_options
             ),
-            caption_warnings=() if caption is None else caption_warnings(caption, data.scheduled_at_ms),
+            caption_warnings=(() if caption is None else caption_warnings(caption, data.scheduled_at_ms))
+            + weekend_warnings(caption, data.weekend, saturday_slot=data.saturday_slot),
             pending_revision_job_id=data.pending_revision_job_id,
+            weekend=None if data.weekend is None else dict(data.weekend),
         )
 
 
 def build_review_snapshot(use_case: BuildReviewSnapshot, delivery_id: str) -> ReviewSnapshot:
     return use_case.execute(delivery_id)
+
+
+def weekend_warnings(caption: str | None, weekend: Mapping[str, object] | None, *, saturday_slot: bool) -> tuple[str, ...]:
+    """Saturday rule (2026-12-09): name the verified event, or say plainly it is a fallback."""
+    if weekend is None:
+        return ("Bài Thứ 7 không gắn sự kiện nào đã được duyệt.",) if saturday_slot else ()
+    if weekend.get("source") == FALLBACK_SOURCE:
+        return ("Bài DỰ PHÒNG: không có sự kiện, Harry đã chọn dùng chủ đề dự phòng.",)
+    if weekend.get("source") != EVENT_SOURCE or caption is None:
+        return ()
+    try:
+        event = WeekendEvent.from_payload(dict(weekend))
+    except (KeyError, TypeError, ValueError):
+        return ("Không đọc được thông tin sự kiện đã duyệt; kiểm tay trước khi duyệt.",)
+    return event_caption_warnings(caption, event)

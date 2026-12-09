@@ -717,6 +717,10 @@ class Container:
     queue_slot_generation: Any
     cutover_readiness: Any
     run_lanes: Any
+    scan_weekend_events: Any
+    check_weekend_decision: Any
+    decide_saturday: Any
+    weekend_store: Any
     readiness_check: Callable[[], tuple[bool, int | None]]
     ingest_candidate: Any
     ingest_asset: Any
@@ -1246,7 +1250,30 @@ def build_container(
         package_spec_hash=_generation_spec_hash(repo_root),
     )
     reserve_target = reserve_target_adapter.ReserveTarget(generation_store, clock, ids)
-    run_lanes = lanes_adapter.RunLanes(lane_store, package_factory, reserve_target, clock)
+    weekend_store = import_module(
+        "growth_engine.adapters.outbound.persistence.sqlite.weekend_store"
+    ).SqliteWeekendStore(uow_factory)
+    run_lanes = lanes_adapter.RunLanes(lane_store, package_factory, reserve_target, clock, weekend=weekend_store)
+    weekend_events = import_module("growth_engine.application.content.weekend_events")
+    weekend_source = import_module("growth_engine.adapters.outbound.legacy.weekend_event_source")
+    weekend_finder = weekend_source.WeekendEventSource(
+        weekend_source.load_weekend_config(repo_root / "config" / "projects")
+    )
+    weekend_ingest = ingest_adapter.IngestCandidate(candidate_store, clock, ids)
+    scan_weekend_events = weekend_events.ScanWeekendEvents(
+        weekend_finder,
+        weekend_store,
+        weekend_ingest,
+        notification_queue,
+        clock,
+        weekend_events.ScanPolicy(
+            blocked_terms=weekend_finder.blocked_terms, max_candidates=weekend_finder.max_candidates
+        ),
+    )
+    check_weekend_decision = weekend_events.CheckWeekendDecision(weekend_store, notification_queue, clock)
+    decide_saturday = weekend_events.DecideSaturday(
+        weekend_store, weekend_ingest, decide_adapter.DecideCandidate(candidate_store, clock, ids), clock
+    )
     prepare_variant = prepare_variant_adapter.PrepareVariant(
         uow_factory,
         media_store,
@@ -1352,6 +1379,10 @@ def build_container(
         "content_jobs": lambda: content_jobs_worker.process_once(limit=20),
         # Copying reviewed fb_hanoi posts makes no paid call, so it also runs while generation is paused.
         "fan_out": lambda: fan_out_posts.execute(),
+        # Tavily/Gemini cost money: paused or disabled production means no scan.
+        "weekend_scan": recurring_generation(lambda: scan_weekend_events.execute()),
+        # Only reads and alerts Harry, so it keeps running while paused.
+        "weekend_check": lambda: check_weekend_decision.execute(),
     }
     if notifications is not None:
         jobs_handlers["daily_digest"] = lambda: reminders.enqueue_daily_digest(clock.now_ms())
@@ -1416,6 +1447,10 @@ def build_container(
         queue_slot_generation=queue_slot_generation,
         cutover_readiness=cutover_readiness,
         run_lanes=run_lanes,
+        scan_weekend_events=scan_weekend_events,
+        check_weekend_decision=check_weekend_decision,
+        decide_saturday=decide_saturday,
+        weekend_store=weekend_store,
         readiness_check=readiness_check,
         ingest_candidate=ingest_adapter.IngestCandidate(candidate_store, clock, ids),
         ingest_asset=asset_ingestor,

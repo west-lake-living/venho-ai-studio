@@ -32,6 +32,8 @@ class ReviewSnapshotData:
     image_label: str | None = None
     image_options: tuple[ReviewImageOption, ...] = ()
     pending_revision_job_id: str | None = None
+    weekend: Mapping[str, object] | None = None
+    saturday_slot: bool = False
 
 
 class ReviewDataReader(Protocol):

@@ -93,6 +93,9 @@ fi
 if [[ "$1" == "repair-p4-media" ]]; then
   needs_provider=1
 fi
+if [[ "$1" == "saturday" && "${2:-}" == "scan" ]]; then
+  needs_provider=1
+fi
 for argument in "$@"; do
   if [[ "$argument" == "jobs" ]]; then
     needs_provider=1

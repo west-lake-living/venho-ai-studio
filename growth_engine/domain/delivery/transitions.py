@@ -154,6 +154,8 @@ def _guard_approve(ctx: Mapping[str, object]) -> bool:
         and now < deadline
         and _is_true(ctx, "channel_enabled")
         and _is_true(ctx, "config_hash_matches")
+        # Absent for posts not written from a weekend event; False when the event left the slot's weekend.
+        and ctx.get("event_window_ok", True) is True
     )
 
 

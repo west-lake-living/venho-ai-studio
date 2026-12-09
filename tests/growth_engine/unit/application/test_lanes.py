@@ -512,3 +512,88 @@ def test_worker_records_task_errors_and_continues_to_next_task():
 
     assert seen == ["ok"]
     assert errors == [("broken", "boom")]
+
+
+class FakeWeekend:
+    def __init__(self, bindings: dict[str, tuple[str, object | None]]) -> None:
+        self.bindings = bindings
+        self.used: list[tuple[str, str]] = []
+
+    def slot_binding(self, slot_id: str):
+        return self.bindings.get(slot_id)
+
+    def mark_candidate_used(self, candidate_id: str, *, slot_id: str, now_ms: int, correlation_id: str) -> bool:
+        self.used.append((candidate_id, slot_id))
+        return True
+
+
+class BindingPackageFactory(FakePackageFactory):
+    def create(self, slot_id, lane, *, excluded_topic_keys, attempt=0, binding=None):
+        self.bindings = getattr(self, "bindings", []) + [binding]
+        return super().create(slot_id, lane, excluded_topic_keys=excluded_topic_keys, attempt=attempt)
+
+
+def _saturday_targets():
+    return [_target("target-a", "fb_hanoi", lane="special")]
+
+
+def test_saturday_slot_without_an_approved_event_is_never_written():
+    from types import SimpleNamespace as NS
+
+    clock = FakeClock(datetime(2026, 12, 7, 0, 0, tzinfo=timezone.utc))
+    for binding in (("wait", None), ("skip", NS(candidate_id="c-skip", payload={}))):
+        packages = BindingPackageFactory([LanePackage("package-1", "topic-new")])
+        reserve = FakeReserveTarget()
+        runner = RunLanes(FakeLaneStore(_saturday_targets()), packages, reserve, clock, weekend=FakeWeekend({"slot-1": binding}))
+
+        result = runner.run_weekly(horizon_days=14)
+
+        assert result.waiting_event_slot_ids == ("slot-1",)
+        assert packages.requests == [] and reserve.calls == []
+
+
+def test_saturday_slot_is_written_from_the_approved_event_and_consumes_it():
+    from types import SimpleNamespace as NS
+
+    clock = FakeClock(datetime(2026, 12, 9, 4, 40, tzinfo=timezone.utc))
+    weekend = FakeWeekend({"slot-1": ("event", NS(candidate_id="cand-1", payload={"name": "TIX3"}))})
+    packages = BindingPackageFactory([LanePackage("package-1", "weekend-event:cand-1")])
+    reserve = FakeReserveTarget()
+
+    result = RunLanes(FakeLaneStore(_saturday_targets()), packages, reserve, clock, weekend=weekend).run_fast(horizon_days=14)
+
+    assert result.reserved_target_ids == ("target-a",)
+    assert packages.bindings[0].kind == "event" and packages.bindings[0].candidate_id == "cand-1"
+    assert weekend.used == [("cand-1", "slot-1")]
+
+
+def test_fallback_is_only_written_when_harry_chose_it_and_regular_slots_are_unaffected():
+    from types import SimpleNamespace as NS
+
+    clock = FakeClock(datetime(2026, 12, 10, 5, 40, tzinfo=timezone.utc))
+    weekend = FakeWeekend({"slot-1": ("fallback", NS(candidate_id="fb-1", payload={"choice": "fallback"}))})
+    packages = BindingPackageFactory([LanePackage("package-1", "saturday:topic")])
+    result = RunLanes(FakeLaneStore(_saturday_targets()), packages, FakeReserveTarget(), clock, weekend=weekend).run_fast(horizon_days=14)
+    assert result.reserved_target_ids == ("target-a",)
+    assert packages.bindings[0].kind == "fallback"
+
+    regular = FakeWeekend({})
+    packages = FakePackageFactory([LanePackage("package-2", "topic-regular")])
+    result = RunLanes(
+        FakeLaneStore([_target("target-b", "fb_hanoi", lane="regular")]), packages, FakeReserveTarget(), clock, weekend=regular
+    ).run_fast(horizon_days=14)
+    assert result.reserved_target_ids == ("target-b",)
+    assert regular.used == []
+
+
+def test_weekend_tasks_are_scheduled_monday_thursday_and_thursday_noon():
+    noop = lambda: None  # noqa: E731
+    tasks = build_jobs_tasks(
+        {"ensure_slots": noop, "weekly": noop, "fast": noop, "weekend_scan": noop, "weekend_check": noop}
+    )
+    schedule = {task.name: task.cron_ict for task in tasks if task.name.startswith("weekend")}
+    assert schedule == {
+        "weekend-scan-mon": "MON 07:00",
+        "weekend-scan-thu": "THU 07:00",
+        "weekend-check-thu": "THU 12:00",
+    }

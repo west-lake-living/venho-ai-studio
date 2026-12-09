@@ -21,6 +21,8 @@ from growth_engine.settings import Settings
 app = typer.Typer()
 backup_cli = typer.Typer(help="Create an encrypted Growth Engine backup.")
 app.add_typer(backup_cli, name="backup")
+saturday_cli = typer.Typer(help="Saturday slot: real weekend events verified by Harry.")
+app.add_typer(saturday_cli, name="saturday")
 
 
 class MigrationService(Protocol):
@@ -213,6 +215,81 @@ def fan_out(
     }, ensure_ascii=False, sort_keys=True, indent=1))
     if result.failed:
         raise typer.Exit(code=1)
+
+
+@saturday_cli.command("scan")
+def saturday_scan(
+    dry_run: bool = typer.Option(True, "--dry-run/--apply", help="List candidates (default) or store them for Harry."),
+) -> None:
+    """Search this week's Saturday–Sunday events (paid: Tavily + one Gemini call)."""
+    from dataclasses import asdict
+
+    from growth_engine.bootstrap import build_container
+
+    result = build_container(Settings.from_env()).scan_weekend_events.execute(dry_run=dry_run)
+    typer.echo(json.dumps(asdict(result), ensure_ascii=False, indent=1, default=str))
+
+
+@saturday_cli.command("status")
+def saturday_status(
+    local_date: str = typer.Option(..., "--date", help="Saturday in YYYY-MM-DD."),
+) -> None:
+    """Show what decides a Saturday slot: an approved event, a fallback, a skip, or nothing yet."""
+    from growth_engine.bootstrap import build_container
+    from growth_engine.domain.content.weekend_event import WeekendWindow
+
+    saturday = _saturday(local_date)
+    container = build_container(Settings.from_env())
+    window = WeekendWindow(saturday, date.fromordinal(saturday.toordinal() + 1))
+    decision = container.weekend_store.weekend_decision(window)
+    typer.echo(json.dumps({
+        "saturday": saturday.isoformat(),
+        "decision": None if decision is None else {
+            "source": decision.source, "state": decision.state,
+            "candidate_id": decision.candidate_id, "payload": decision.payload,
+        },
+    }, ensure_ascii=False, indent=1))
+
+
+@saturday_cli.command("fallback")
+def saturday_fallback(
+    local_date: str = typer.Option(..., "--date", help="Saturday in YYYY-MM-DD."),
+    reason: str = typer.Option(..., "--reason", help="Why Harry chose the fallback topic."),
+    operator_confirmed: str = typer.Option(..., "--operator-confirmed", help="Must equal fallback:YYYY-MM-DD."),
+) -> None:
+    """Harry chose a fallback topic: the post is written as a general weekend post marked DỰ PHÒNG."""
+    _decide_saturday(local_date, "fallback", reason, operator_confirmed)
+
+
+@saturday_cli.command("skip")
+def saturday_skip(
+    local_date: str = typer.Option(..., "--date", help="Saturday in YYYY-MM-DD."),
+    reason: str = typer.Option(..., "--reason", help="Why Harry dropped the slot."),
+    operator_confirmed: str = typer.Option(..., "--operator-confirmed", help="Must equal skip:YYYY-MM-DD."),
+) -> None:
+    """Harry dropped this Saturday: nothing is written for it."""
+    _decide_saturday(local_date, "skip", reason, operator_confirmed)
+
+
+def _saturday(value: str) -> date:
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError as error:
+        raise typer.BadParameter("date must be YYYY-MM-DD") from error
+    if parsed.weekday() != 5:
+        raise typer.BadParameter("date must be a Saturday")
+    return parsed
+
+
+def _decide_saturday(local_date: str, choice: str, reason: str, operator_confirmed: str) -> None:
+    from growth_engine.bootstrap import build_container
+
+    saturday = _saturday(local_date)
+    if operator_confirmed != f"{choice}:{saturday.isoformat()}":
+        raise typer.BadParameter(f"--operator-confirmed must be {choice}:{saturday.isoformat()}")
+    container = build_container(Settings.from_env())
+    result = container.decide_saturday.execute(saturday, choice=choice, actor="production-operator", reason=reason)
+    typer.echo(json.dumps(result, ensure_ascii=False, indent=1))
 
 
 @app.command("repair-p4-media")

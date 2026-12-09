@@ -30,6 +30,7 @@ from growth_engine.adapters.outbound.media.local_legacy_image_library import (
 )
 from growth_engine.adapters.outbound.legacy.topic_ideas import SeasonalTopicIdeas
 from growth_engine.domain.content.caption_checks import topic_fits_weekday
+from growth_engine.domain.content.weekend_event import WeekendEvent, event_brief
 from growth_orchestrator.application.image_options import (
     alternate_scenario,
     library_photo_path,
@@ -47,7 +48,8 @@ from shared.security import ensure_safe_slug
 TextGenerator = Callable[[ContentRequest, Any, dict[str, Any]], dict[str, Any]]
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[4]
-_LANE_ALIASES = {"saturday_trend": "saturday", "trend": "saturday"}
+# "special" is the cadence lane of the Saturday slot (cadence_policy.yaml).
+_LANE_ALIASES = {"saturday_trend": "saturday", "trend": "saturday", "special": "saturday"}
 _LOG = logging.getLogger(__name__)
 _LANGUAGE_RULES = {
     "vi": (
@@ -140,6 +142,8 @@ class LegacyGeneratorAdapter:
         pillar = str(lane.get("id") or lane_key)
         tone = str(tone_config.get("default") or prompt_rules.get("tone") or "warm, clear, trustworthy")
         platform_rule = str(lane.get("prompt_rules") or "default")
+        weekend_event = _weekend_event(request.facts.get("weekend_event"))
+        saturday_bound = weekend_event is not None or request.facts.get("saturday_fallback") is True
         request_for_builder = ContentRequest(
             project=project,
             content_type="facebook_post",
@@ -149,7 +153,10 @@ class LegacyGeneratorAdapter:
             tone=tone,
             target_language=target_language,
             cta_type="booking_soft",
-            lane=lane_key,
+            # The legacy writer lists verified events (or says none) only for this lane name;
+            # an empty list makes it write a general weekend post, which is what a fallback is.
+            lane="saturday_trend" if saturday_bound else lane_key,
+            verified_events=[] if weekend_event is None else [_verified_event(weekend_event)],
             dna_subject=scenario.dna_subject,
             recent_topics=self._string_list(request.facts.get("recent_topics")),
             prompt_rules=platform_rule,
@@ -329,6 +336,12 @@ class LegacyGeneratorAdapter:
         supplied = request.facts.get("brief")
         if isinstance(supplied, str) and supplied.strip():
             return supplied.strip()
+        weekend_event = _weekend_event(request.facts.get("weekend_event"))
+        if weekend_event is not None:
+            return event_brief(
+                weekend_event,
+                f"{_publish_day_rule(request.at_ms)} {_LANGUAGE_RULES.get(content_request.target_language, '')}",
+            )
         return (
             f"Create a Facebook post about '{content_request.topic}' for {content_request.target_audience}. "
             f"Content pillar: {content_request.content_pillar}. Tone: {content_request.tone}. "
@@ -665,6 +678,26 @@ def _publish_day_rule(at_ms: int) -> str:
         "Visual facts about what a photo does not show (for example no furniture or seating) are image "
         "rules: never state them as facts about the place, and do not describe weather as observed."
     )
+
+
+def _weekend_event(value: object) -> WeekendEvent | None:
+    if not isinstance(value, Mapping):
+        return None
+    # A bound event that no longer parses must stop the draft, not become a generic post.
+    return WeekendEvent.from_payload(dict(value))
+
+
+def _verified_event(event: WeekendEvent) -> dict[str, Any]:
+    location = event.venue if not event.address else f"{event.venue}, {event.address}"
+    description = f"Bắt đầu {event.start_time}" if event.start_time else "Giờ chưa công bố"
+    return {
+        "name": event.name,
+        "start_date": event.start_date.isoformat(),
+        "end_date": event.end_date.isoformat(),
+        "location": location,
+        "description": description,
+        "source_link": event.source_url,
+    }
 
 
 def _stable_index(key: str, size: int) -> int:

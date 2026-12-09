@@ -31,6 +31,7 @@ from growth_engine.domain.kernel.hashing import canonical_json_bytes
 from growth_engine.domain.media.asset import MediaVariant, VariantQcStatus
 from growth_engine.domain.media.qc import QcDecision, QcReport
 from growth_engine.domain.scheduling.slot import Slot
+from growth_engine.domain.content.weekend_event import EVENT_SOURCE, event_in_window, weekend_window
 from growth_engine.adapters.outbound.persistence.sqlite.repositories.jobs import JobRecord
 
 
@@ -339,7 +340,8 @@ class SqliteReviewWorkflowStore:
                       c.enabled, c.paused, cc.config_hash, s.scheduled_at, s.deadline_at,
                       v.qc_status, v.sha256 AS variant_sha256,
                       q.variant_id AS qc_variant_id, q.decision AS qc_decision, q.caption_hash,
-                      p.fact_snapshot_hash,
+                      p.fact_snapshot_hash, rc.source AS candidate_source,
+                      rc.event_start_at, rc.event_end_at,
                       NOT EXISTS(SELECT 1 FROM package_facts pf WHERE pf.package_id=p.id
                         AND pf.valid_until IS NOT NULL AND pf.valid_until<=s.scheduled_at) AS facts_valid,
                       EXISTS(SELECT 1 FROM executions e WHERE e.delivery_id=d.id
@@ -351,6 +353,7 @@ class SqliteReviewWorkflowStore:
                LEFT JOIN channel_configs cc ON cc.channel_id=c.id
                LEFT JOIN media_variants v ON v.id=r.variant_id
                LEFT JOIN qc_reports q ON q.id=r.qc_report_id
+               LEFT JOIN research_candidates rc ON rc.id=p.candidate_id
                WHERE d.id=? ORDER BY cc.version DESC LIMIT 1""",
             (delivery_id,),
         ).fetchone()
@@ -377,6 +380,8 @@ class SqliteReviewWorkflowStore:
             return ErrorCode.QC_FAILED.value
         if not row["config_hash"]:
             return ErrorCode.REVISION_CONFLICT.value
+        if not _event_fits_slot(row):
+            return ErrorCode.FACT_EXPIRED.value
         try:
             payload = json.loads(row["payload_json"])
         except (TypeError, json.JSONDecodeError):
@@ -688,3 +693,10 @@ def _qc(row: Any) -> QcReport:
         coverage_gaps=tuple(json.loads(row["coverage_gaps_json"])),
         result_json=row["result_json"], created_at_ms=int(row["qc_created"]),
     )
+
+
+def _event_fits_slot(row: Any) -> bool:
+    """A Saturday post written from a verified event must still fall on that event's weekend."""
+    if row["candidate_source"] != EVENT_SOURCE:
+        return True
+    return event_in_window(row["event_start_at"], row["event_end_at"], weekend_window(int(row["scheduled_at"])))

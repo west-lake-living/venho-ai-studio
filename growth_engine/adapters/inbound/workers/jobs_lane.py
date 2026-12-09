@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Callable
 
 from .loop import PeriodicTask
@@ -9,7 +10,7 @@ from growth_engine.application.content.generate_package import (
     GeneratePackage,
     GeneratePackageCommand,
 )
-from growth_engine.application.content.run_lanes import LanePackage, LanePackageFactory
+from growth_engine.application.content.run_lanes import LaneBinding, LanePackage, LanePackageFactory
 from growth_engine.domain.kernel.hashing import canonical_json_bytes
 
 
@@ -65,6 +66,12 @@ def build_jobs_tasks(handlers: Mapping[str, JobHandler]) -> tuple[PeriodicTask, 
         tasks.append(PeriodicTask("metrics-collector", handlers["metrics"], interval_s=15 * 60))
     if "fan_out" in handlers:
         tasks.append(PeriodicTask("fan-out", handlers["fan_out"], interval_s=120))
+    if "weekend_scan" in handlers:
+        # Saturday events: research Monday, refresh Thursday, both before Harry's review.
+        tasks.append(PeriodicTask("weekend-scan-mon", handlers["weekend_scan"], cron_ict="MON 07:00"))
+        tasks.append(PeriodicTask("weekend-scan-thu", handlers["weekend_scan"], cron_ict="THU 07:00"))
+    if "weekend_check" in handlers:
+        tasks.append(PeriodicTask("weekend-check-thu", handlers["weekend_check"], cron_ict="THU 12:00"))
     if "content_jobs" in handlers:
         tasks.append(PeriodicTask("content-job-processor", handlers["content_jobs"], interval_s=10))
     return tuple(tasks)
@@ -96,6 +103,7 @@ class GeneratePackageLaneFactory(LanePackageFactory):
         *,
         excluded_topic_keys: tuple[str, ...],
         attempt: int = 0,
+        binding: LaneBinding | None = None,
     ) -> LanePackage:
         request = self._lane_store.draft_request(
             slot_id,
@@ -106,6 +114,19 @@ class GeneratePackageLaneFactory(LanePackageFactory):
         spec: dict[str, object] = {"config_hash": self._package_spec_hash, "lane": lane}
         if attempt:
             spec["attempt"] = attempt  # attempt 0 keeps the key of packages already generated
+        if binding is not None:
+            # Each approved event (or fallback choice) gets its own idempotency key.
+            spec["binding"] = {"kind": binding.kind, "candidate_id": binding.candidate_id}
+            facts = dict(request.facts)
+            if binding.kind == "event":
+                facts.update(
+                    weekend_event=dict(binding.payload),
+                    topic=str(binding.payload.get("name") or ""),
+                    topic_key=f"weekend-event:{binding.candidate_id}",
+                )
+            else:
+                facts["saturday_fallback"] = True
+            request = replace(request, facts=facts)
         lane_hash = hashlib.sha256(canonical_json_bytes(spec)).hexdigest()
         result = self._use_case.execute(
             GeneratePackageCommand(
@@ -113,6 +134,7 @@ class GeneratePackageLaneFactory(LanePackageFactory):
                 package_spec_hash=lane_hash,
                 generator_version="legacy-adapter-v1",
                 lane=lane,
+                candidate_id=None if binding is None else binding.candidate_id,
             )
         )
         return LanePackage(result.package.id, result.package.topic_key)

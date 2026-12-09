@@ -18,6 +18,7 @@ from growth_engine.domain.delivery.states import DeliveryState
 from growth_engine.domain.media.asset import MediaVariant, VariantQcStatus
 from growth_engine.domain.media.qc import QcDecision, QcReport
 from growth_engine.domain.kernel.hashing import canonical_json_bytes, sha256_hex
+from growth_engine.domain.content.weekend_event import DECISION_SOURCES, EVENT_SOURCE, event_in_window, weekend_window
 from growth_engine.adapters.outbound.persistence.sqlite.repositories.jobs import JobRecord
 from growth_engine.adapters.outbound.persistence.sqlite.revision_requests import (
     package_images,
@@ -314,7 +315,10 @@ class SqliteReviewStore:
                             AND e.state IN ('AUTHORIZED','REPORTED','UNKNOWN')) AS live_execution,
                           (SELECT oc.state FROM outbox_commands oc WHERE oc.delivery_id=d.id
                             ORDER BY oc.created_at DESC LIMIT 1) AS latest_command_state,
-                          p.fact_snapshot_hash, p.source_snapshot_json
+                          p.fact_snapshot_hash, p.source_snapshot_json, p.candidate_id,
+                          s.lane AS slot_lane,
+                          rc.source AS candidate_source, rc.payload_json AS candidate_payload,
+                          rc.event_start_at, rc.event_end_at
                    FROM deliveries d JOIN channels c ON c.id=d.channel_id
                    JOIN slot_targets st ON st.id=d.target_id AND st.channel_id=d.channel_id
                    JOIN slots s ON s.id=st.slot_id JOIN content_packages p ON p.id=d.package_id
@@ -323,6 +327,7 @@ class SqliteReviewStore:
                    LEFT JOIN media_variants v ON v.id=r.variant_id
                    LEFT JOIN media_assets ma ON ma.id=v.asset_id
                    LEFT JOIN qc_reports q ON q.id=r.qc_report_id
+                   LEFT JOIN research_candidates rc ON rc.id=p.candidate_id
                    WHERE d.id=? ORDER BY cc.version DESC LIMIT 1""",
                 (delivery_id,),
             ).fetchone()
@@ -363,6 +368,11 @@ class SqliteReviewStore:
                 "config_hash_matches": config_hash_matches,
                 "fanout_child": is_fanout_child(row["channel_key"], row["channel_environment"]),
             }
+            weekend = _weekend_view(row)
+            if weekend is not None and weekend["source"] == EVENT_SOURCE:
+                action_context["event_window_ok"] = event_in_window(
+                    row["event_start_at"], row["event_end_at"], weekend_window(int(row["scheduled_at"]))
+                )
             if row["qc_decision"] is not None:
                 action_context["qc_decision"] = row["qc_decision"]
             return ReviewSnapshotData(
@@ -380,6 +390,8 @@ class SqliteReviewStore:
                     tx.connection, row["source_snapshot_json"], variant, row["asset_source_type"]
                 ),
                 pending_revision_job_id=pending_revision_job(tx.connection, delivery_id),
+                weekend=weekend,
+                saturday_slot=row["slot_lane"] == "special",
             )
 
 
@@ -480,3 +492,15 @@ def _qc_report(row: Any) -> QcReport:
         decision=QcDecision(row["decision"]), coverage_gaps=tuple(gaps),
         result_json=row["result_json"], created_at_ms=int(row["created_at"]),
     )
+
+
+def _weekend_view(row: Any) -> dict[str, object] | None:
+    """The Saturday decision a package was written from, for the reviewer and the approve guard."""
+    source = row["candidate_source"]
+    if source not in DECISION_SOURCES:
+        return None
+    try:
+        payload = json.loads(row["candidate_payload"] or "{}")
+    except json.JSONDecodeError:
+        payload = {}
+    return {"source": source, "candidate_id": row["candidate_id"], **payload}

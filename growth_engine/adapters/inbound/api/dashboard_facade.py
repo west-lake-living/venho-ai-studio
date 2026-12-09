@@ -113,6 +113,7 @@ class DashboardApi:
                 "image_options": list(snapshot.image_options),
                 "caption_warnings": list(snapshot.caption_warnings),
                 "pending_revision_job_id": snapshot.pending_revision_job_id,
+                "weekend": snapshot.weekend,
             }
         if operation == "job.get":
             job = self._reads.job(_required_string(payload, "job_id"))

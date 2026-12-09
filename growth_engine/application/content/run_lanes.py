@@ -44,12 +44,26 @@ class LanePackage:
 
 
 @dataclass(frozen=True)
+class LaneBinding:
+    """The approved decision a Saturday package is written from: an event or Harry's fallback."""
+
+    kind: str
+    candidate_id: str
+    payload: dict
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"event", "fallback"} or not self.candidate_id.strip():
+            raise ValueError("binding must be an event or fallback with a candidate id")
+
+
+@dataclass(frozen=True)
 class LaneRunResult:
     lane: str
     reserved_target_ids: tuple[str, ...] = ()
     skipped_target_ids: tuple[str, ...] = ()
     raced_target_ids: tuple[str, ...] = ()
     duplicate_topic_slot_ids: tuple[str, ...] = ()
+    waiting_event_slot_ids: tuple[str, ...] = ()
 
 
 class RunLanesStore(Protocol):
@@ -71,7 +85,15 @@ class LanePackageFactory(Protocol):
         *,
         excluded_topic_keys: tuple[str, ...],
         attempt: int = 0,
+        binding: LaneBinding | None = None,
     ) -> LanePackage: ...
+
+
+class WeekendBindingStore(Protocol):
+    """Saturday rule: (kind, decision) per slot, or None when the slot has no event rule."""
+
+    def slot_binding(self, slot_id: str) -> tuple[str, object | None] | None: ...
+    def mark_candidate_used(self, candidate_id: str, *, slot_id: str, now_ms: int, correlation_id: str) -> bool: ...
 
 
 class ReserveTargetUseCase(Protocol):
@@ -94,11 +116,14 @@ class RunLanes:
         packages: LanePackageFactory,
         reserve_target: ReserveTargetUseCase,
         clock: Clock,
+        *,
+        weekend: WeekendBindingStore | None = None,
     ) -> None:
         self._store = store
         self._packages = packages
         self._reserve_target = reserve_target
         self._clock = clock
+        self._weekend = weekend
 
     def run_weekly(self, *, horizon_days: int = 14) -> LaneRunResult:
         self._validate_horizon(horizon_days)
@@ -129,6 +154,7 @@ class RunLanes:
         reserved: list[str] = []
         raced: list[str] = []
         duplicate_slots: list[str] = []
+        waiting: list[str] = []
         for slot_id in sorted(by_slot):
             slot_targets = by_slot[slot_id]
             slot_lanes = {target.lane for target in slot_targets}
@@ -143,6 +169,12 @@ class RunLanes:
                 self._store.list_recent_topic_keys(since_ms, exclude_slot_id=slot_id if fresh else None)
             )
             excluded = tuple(sorted(recent_topics))
+            binding = self._binding(slot_id)
+            if binding == "wait":
+                # No approved weekend event (or Harry skipped the slot): never write a generic post.
+                waiting.append(slot_id)
+                continue
+            extra = {} if binding is None else {"binding": binding}
             attempt = 0
             if lane == "replacement":
                 # A rejected topic sits in recent_topics, but attempt 0 would hand back that same
@@ -152,16 +184,17 @@ class RunLanes:
                 if attempt > _MAX_REPLACEMENTS:
                     duplicate_slots.append(slot_id)
                     continue
-            package = self._packages.create(slot_id, slot_lane, excluded_topic_keys=excluded, attempt=attempt)
+            package = self._packages.create(slot_id, slot_lane, excluded_topic_keys=excluded, attempt=attempt, **extra)
             if fresh and package.topic_key in recent_topics:
                 package = self._packages.create(
-                    slot_id, slot_lane, excluded_topic_keys=excluded, attempt=1
+                    slot_id, slot_lane, excluded_topic_keys=excluded, attempt=1, **extra
                 )
             if package.topic_key in recent_topics:
                 duplicate_slots.append(slot_id)
                 continue
             used_in_run.add(package.topic_key)
             correlation_id = f"lane:{lane}:{slot_id}:{now_ms}"
+            reserved_before = len(reserved)
             for target in slot_targets:
                 try:
                     self._reserve_target.execute(
@@ -176,6 +209,10 @@ class RunLanes:
                     raced.append(target.target_id)
                     continue
                 reserved.append(target.target_id)
+            if isinstance(binding, LaneBinding) and len(reserved) > reserved_before and self._weekend is not None:
+                self._weekend.mark_candidate_used(
+                    binding.candidate_id, slot_id=slot_id, now_ms=now_ms, correlation_id=correlation_id
+                )
 
         return LaneRunResult(
             lane=lane,
@@ -183,7 +220,19 @@ class RunLanes:
             skipped_target_ids=tuple(skipped),
             raced_target_ids=tuple(raced),
             duplicate_topic_slot_ids=tuple(duplicate_slots),
+            waiting_event_slot_ids=tuple(waiting),
         )
+
+    def _binding(self, slot_id: str) -> LaneBinding | str | None:
+        if self._weekend is None:
+            return None
+        found = self._weekend.slot_binding(slot_id)
+        if found is None:
+            return None
+        kind, decision = found
+        if kind not in {"event", "fallback"} or decision is None:
+            return "wait"
+        return LaneBinding(kind, str(getattr(decision, "candidate_id")), dict(getattr(decision, "payload")))
 
     @staticmethod
     def _validate_horizon(horizon_days: int) -> None:

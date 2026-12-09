@@ -89,6 +89,11 @@ lanes:
       - dich vu nghi duong cuoi tuan tai Ven Ho Hotel
       - phong don gian nhung du day
 
+  # Saturday (cadence lane "special") is written ONLY from a real culture/sport
+  # event Harry approved for that weekend, or -- when Harry explicitly chooses
+  # `venho-engine saturday fallback` -- from special_topics below, marked DỰ PHÒNG.
+  # No approved event and no choice = no post (2026-12-09). Policy:
+  # docs/growth_engine/policies/saturday_event_policy.md
   saturday:
     id: local_guide_trend
     name: Cam nang dia phuong & hot trend Ha Noi
