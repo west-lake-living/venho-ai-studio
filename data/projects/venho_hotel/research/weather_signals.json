@@ -1,24 +1,6 @@
 {
-  "generated_at": "2026-12-10T14:59:17.067109",
+  "generated_at": "2026-12-11T11:57:30.138017",
   "signals": [
-    {
-      "rs_id": "RS-weather-2026-12-10",
-      "type": "weather",
-      "domain": "weather_signal",
-      "evidence_level": "R2-T",
-      "forecast_date": "2026-12-10",
-      "condition": "rain",
-      "temperature_range": [
-        18.0,
-        24.3
-      ],
-      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
-      "matching_scenario_keys": [
-        "venho_lobby_cozy"
-      ],
-      "expires_at": "2026-12-12T14:59:17.061140",
-      "fact_key": null
-    },
     {
       "rs_id": "RS-weather-2026-12-11",
       "type": "weather",
@@ -27,14 +9,14 @@
       "forecast_date": "2026-12-11",
       "condition": "rain",
       "temperature_range": [
-        17.8,
-        21.1
+        17.7,
+        20.4
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-12T14:59:17.061140",
+      "expires_at": "2026-12-13T11:57:30.134952",
       "fact_key": null
     },
     {
@@ -45,14 +27,14 @@
       "forecast_date": "2026-12-12",
       "condition": "rain",
       "temperature_range": [
-        18.2,
-        24.0
+        17.6,
+        25.4
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-12T14:59:17.061140",
+      "expires_at": "2026-12-13T11:57:30.134952",
       "fact_key": null
     },
     {
@@ -61,16 +43,16 @@
       "domain": "weather_signal",
       "evidence_level": "R2-T",
       "forecast_date": "2026-12-13",
-      "condition": "golden_sunset",
+      "condition": "rain",
       "temperature_range": [
-        20.7,
-        26.8
+        20.5,
+        27.3
       ],
-      "visual_opportunity": "Hoàng hôn vàng trên Hồ Tây — rooftop cuối ngày",
+      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
-        "venho_rooftop_sunset"
+        "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-12T14:59:17.061140",
+      "expires_at": "2026-12-13T11:57:30.134952",
       "fact_key": null
     },
     {
@@ -81,14 +63,14 @@
       "forecast_date": "2026-12-14",
       "condition": "rain",
       "temperature_range": [
-        19.3,
-        24.0
+        21.1,
+        23.6
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-12T14:59:17.061140",
+      "expires_at": "2026-12-13T11:57:30.134952",
       "fact_key": null
     },
     {
@@ -99,14 +81,14 @@
       "forecast_date": "2026-12-15",
       "condition": "rain",
       "temperature_range": [
-        18.7,
-        22.0
+        20.6,
+        24.8
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-12T14:59:17.061140",
+      "expires_at": "2026-12-13T11:57:30.134952",
       "fact_key": null
     },
     {
@@ -117,14 +99,32 @@
       "forecast_date": "2026-12-16",
       "condition": "rain",
       "temperature_range": [
-        19.5,
-        24.2
+        17.9,
+        23.2
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-12T14:59:17.061140",
+      "expires_at": "2026-12-13T11:57:30.134952",
+      "fact_key": null
+    },
+    {
+      "rs_id": "RS-weather-2026-12-17",
+      "type": "weather",
+      "domain": "weather_signal",
+      "evidence_level": "R2-T",
+      "forecast_date": "2026-12-17",
+      "condition": "golden_sunset",
+      "temperature_range": [
+        16.7,
+        20.5
+      ],
+      "visual_opportunity": "Hoàng hôn vàng trên Hồ Tây — rooftop cuối ngày",
+      "matching_scenario_keys": [
+        "venho_rooftop_sunset"
+      ],
+      "expires_at": "2026-12-13T11:57:30.134952",
       "fact_key": null
     }
   ]
