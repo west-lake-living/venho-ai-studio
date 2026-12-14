@@ -1,24 +1,6 @@
 {
-  "generated_at": "2026-12-13T09:56:01.519357",
+  "generated_at": "2026-12-14T10:33:02.923082",
   "signals": [
-    {
-      "rs_id": "RS-weather-2026-12-13",
-      "type": "weather",
-      "domain": "weather_signal",
-      "evidence_level": "R2-T",
-      "forecast_date": "2026-12-13",
-      "condition": "rain",
-      "temperature_range": [
-        20.2,
-        26.4
-      ],
-      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
-      "matching_scenario_keys": [
-        "venho_lobby_cozy"
-      ],
-      "expires_at": "2026-12-15T09:56:01.513975",
-      "fact_key": null
-    },
     {
       "rs_id": "RS-weather-2026-12-14",
       "type": "weather",
@@ -27,14 +9,14 @@
       "forecast_date": "2026-12-14",
       "condition": "rain",
       "temperature_range": [
-        17.7,
-        22.5
+        19.2,
+        22.8
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-15T09:56:01.513975",
+      "expires_at": "2026-12-16T10:33:02.919394",
       "fact_key": null
     },
     {
@@ -45,14 +27,14 @@
       "forecast_date": "2026-12-15",
       "condition": "rain",
       "temperature_range": [
-        16.8,
-        19.0
+        17.6,
+        19.3
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-15T09:56:01.513975",
+      "expires_at": "2026-12-16T10:33:02.919394",
       "fact_key": null
     },
     {
@@ -63,14 +45,14 @@
       "forecast_date": "2026-12-16",
       "condition": "rain",
       "temperature_range": [
-        15.6,
-        20.0
+        16.6,
+        20.3
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-15T09:56:01.513975",
+      "expires_at": "2026-12-16T10:33:02.919394",
       "fact_key": null
     },
     {
@@ -81,14 +63,14 @@
       "forecast_date": "2026-12-17",
       "condition": "rain",
       "temperature_range": [
-        14.8,
-        19.3
+        15.0,
+        18.6
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-15T09:56:01.513975",
+      "expires_at": "2026-12-16T10:33:02.919394",
       "fact_key": null
     },
     {
@@ -99,14 +81,14 @@
       "forecast_date": "2026-12-18",
       "condition": "rain",
       "temperature_range": [
-        17.7,
-        21.3
+        16.8,
+        21.9
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-15T09:56:01.513975",
+      "expires_at": "2026-12-16T10:33:02.919394",
       "fact_key": null
     },
     {
@@ -117,14 +99,32 @@
       "forecast_date": "2026-12-19",
       "condition": "rain",
       "temperature_range": [
-        13.7,
-        20.0
+        14.6,
+        19.3
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-15T09:56:01.513975",
+      "expires_at": "2026-12-16T10:33:02.919394",
+      "fact_key": null
+    },
+    {
+      "rs_id": "RS-weather-2026-12-20",
+      "type": "weather",
+      "domain": "weather_signal",
+      "evidence_level": "R2-T",
+      "forecast_date": "2026-12-20",
+      "condition": "cold_snap",
+      "temperature_range": [
+        12.6,
+        15.9
+      ],
+      "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
+      "matching_scenario_keys": [
+        "venho_lobby_cozy"
+      ],
+      "expires_at": "2026-12-16T10:33:02.919394",
       "fact_key": null
     }
   ]
