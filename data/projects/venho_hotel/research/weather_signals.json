@@ -1,24 +1,6 @@
 {
-  "generated_at": "2026-12-15T16:30:57.910769",
+  "generated_at": "2026-12-16T10:07:14.404205",
   "signals": [
-    {
-      "rs_id": "RS-weather-2026-12-15",
-      "type": "weather",
-      "domain": "weather_signal",
-      "evidence_level": "R2-T",
-      "forecast_date": "2026-12-15",
-      "condition": "rain",
-      "temperature_range": [
-        16.4,
-        18.5
-      ],
-      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
-      "matching_scenario_keys": [
-        "venho_lobby_cozy"
-      ],
-      "expires_at": "2026-12-17T16:30:57.905970",
-      "fact_key": null
-    },
     {
       "rs_id": "RS-weather-2026-12-16",
       "type": "weather",
@@ -27,14 +9,14 @@
       "forecast_date": "2026-12-16",
       "condition": "rain",
       "temperature_range": [
-        15.0,
-        16.9
+        14.8,
+        17.3
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-17T16:30:57.905970",
+      "expires_at": "2026-12-18T10:07:14.401103",
       "fact_key": null
     },
     {
@@ -45,14 +27,14 @@
       "forecast_date": "2026-12-17",
       "condition": "rain",
       "temperature_range": [
-        14.1,
-        18.1
+        14.0,
+        18.0
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-17T16:30:57.905970",
+      "expires_at": "2026-12-18T10:07:14.401103",
       "fact_key": null
     },
     {
@@ -63,14 +45,14 @@
       "forecast_date": "2026-12-18",
       "condition": "rain",
       "temperature_range": [
-        16.5,
-        21.2
+        16.3,
+        21.5
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-17T16:30:57.905970",
+      "expires_at": "2026-12-18T10:07:14.401103",
       "fact_key": null
     },
     {
@@ -81,14 +63,14 @@
       "forecast_date": "2026-12-19",
       "condition": "rain",
       "temperature_range": [
-        15.0,
-        18.7
+        14.4,
+        19.9
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-17T16:30:57.905970",
+      "expires_at": "2026-12-18T10:07:14.401103",
       "fact_key": null
     },
     {
@@ -97,16 +79,16 @@
       "domain": "weather_signal",
       "evidence_level": "R2-T",
       "forecast_date": "2026-12-20",
-      "condition": "rain",
+      "condition": "cold_snap",
       "temperature_range": [
-        12.9,
-        15.7
+        11.8,
+        16.3
       ],
-      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
+      "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-17T16:30:57.905970",
+      "expires_at": "2026-12-18T10:07:14.401103",
       "fact_key": null
     },
     {
@@ -117,14 +99,32 @@
       "forecast_date": "2026-12-21",
       "condition": "cold_snap",
       "temperature_range": [
-        12.2,
-        17.2
+        10.5,
+        17.0
       ],
       "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-17T16:30:57.905970",
+      "expires_at": "2026-12-18T10:07:14.401103",
+      "fact_key": null
+    },
+    {
+      "rs_id": "RS-weather-2026-12-22",
+      "type": "weather",
+      "domain": "weather_signal",
+      "evidence_level": "R2-T",
+      "forecast_date": "2026-12-22",
+      "condition": "cold_snap",
+      "temperature_range": [
+        10.0,
+        20.2
+      ],
+      "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
+      "matching_scenario_keys": [
+        "venho_lobby_cozy"
+      ],
+      "expires_at": "2026-12-18T10:07:14.401103",
       "fact_key": null
     }
   ]
