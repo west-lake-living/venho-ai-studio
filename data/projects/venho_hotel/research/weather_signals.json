@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T03:06:06.557364",
+  "generated_at": "2026-12-17T06:50:51.534874",
   "signals": [
     {
       "rs_id": "RS-weather-2026-12-17",
@@ -16,7 +16,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     },
     {
@@ -34,7 +34,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     },
     {
@@ -52,7 +52,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     },
     {
@@ -70,7 +70,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     },
     {
@@ -88,7 +88,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     },
     {
@@ -106,7 +106,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     },
     {
@@ -124,7 +124,7 @@
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-19T03:06:06.554264",
+      "expires_at": "2026-12-19T06:50:51.529778",
       "fact_key": null
     }
   ]
