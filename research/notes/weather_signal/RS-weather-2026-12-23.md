@@ -4,19 +4,19 @@ type: trend
 domain: weather_signal
 evidence_level: R2-T
 status: draft
-collected_at: '2026-12-19'
+collected_at: '2026-12-20'
 source_uri: https://api.open-meteo.com/v1/forecast
 confidence: 0.6
-expires_at: '2026-12-21'
+expires_at: '2026-12-22'
 promoted_fact_keys: []
 related_briefs: []
 verified_by_human: false
 tags:
 - weather
-- rain
+- cold_snap
 ---
 
-# 2026-12-23 — rain
+# 2026-12-23 — cold_snap
 
-- Mưa ngoài cửa kính — không gian ấm trong sảnh
+- Trở lạnh — sảnh ấm, đèn vàng
 - Scenario: venho_lobby_cozy
