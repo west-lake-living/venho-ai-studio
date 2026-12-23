@@ -1,24 +1,6 @@
 {
-  "generated_at": "2026-12-22T03:43:39.557136",
+  "generated_at": "2026-12-23T03:10:37.846470",
   "signals": [
-    {
-      "rs_id": "RS-weather-2026-12-22",
-      "type": "weather",
-      "domain": "weather_signal",
-      "evidence_level": "R2-T",
-      "forecast_date": "2026-12-22",
-      "condition": "cold_snap",
-      "temperature_range": [
-        10.8,
-        18.6
-      ],
-      "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
-      "matching_scenario_keys": [
-        "venho_lobby_cozy"
-      ],
-      "expires_at": "2026-12-24T03:43:39.553854",
-      "fact_key": null
-    },
     {
       "rs_id": "RS-weather-2026-12-23",
       "type": "weather",
@@ -27,14 +9,14 @@
       "forecast_date": "2026-12-23",
       "condition": "rain",
       "temperature_range": [
-        14.8,
-        18.9
+        15.1,
+        18.4
       ],
       "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-24T03:43:39.553854",
+      "expires_at": "2026-12-25T03:10:37.724754",
       "fact_key": null
     },
     {
@@ -43,16 +25,16 @@
       "domain": "weather_signal",
       "evidence_level": "R2-T",
       "forecast_date": "2026-12-24",
-      "condition": "cold_snap",
+      "condition": "rain",
       "temperature_range": [
-        16.0,
-        23.7
+        15.5,
+        21.5
       ],
-      "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
+      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-24T03:43:39.553854",
+      "expires_at": "2026-12-25T03:10:37.724754",
       "fact_key": null
     },
     {
@@ -61,16 +43,16 @@
       "domain": "weather_signal",
       "evidence_level": "R2-T",
       "forecast_date": "2026-12-25",
-      "condition": "golden_sunset",
+      "condition": "rain",
       "temperature_range": [
-        16.6,
-        22.8
+        16.8,
+        20.0
       ],
-      "visual_opportunity": "Hoàng hôn vàng trên Hồ Tây — rooftop cuối ngày",
+      "visual_opportunity": "Mưa ngoài cửa kính — không gian ấm trong sảnh",
       "matching_scenario_keys": [
-        "venho_rooftop_sunset"
+        "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-24T03:43:39.553854",
+      "expires_at": "2026-12-25T03:10:37.724754",
       "fact_key": null
     },
     {
@@ -81,14 +63,14 @@
       "forecast_date": "2026-12-26",
       "condition": "cold_snap",
       "temperature_range": [
-        11.4,
-        17.5
+        11.5,
+        17.2
       ],
       "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-24T03:43:39.553854",
+      "expires_at": "2026-12-25T03:10:37.724754",
       "fact_key": null
     },
     {
@@ -99,14 +81,14 @@
       "forecast_date": "2026-12-27",
       "condition": "cold_snap",
       "temperature_range": [
-        10.0,
-        17.6
+        10.8,
+        17.2
       ],
       "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-24T03:43:39.553854",
+      "expires_at": "2026-12-25T03:10:37.724754",
       "fact_key": null
     },
     {
@@ -118,13 +100,31 @@
       "condition": "cold_snap",
       "temperature_range": [
         9.3,
-        21.7
+        20.4
       ],
       "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
       "matching_scenario_keys": [
         "venho_lobby_cozy"
       ],
-      "expires_at": "2026-12-24T03:43:39.553854",
+      "expires_at": "2026-12-25T03:10:37.724754",
+      "fact_key": null
+    },
+    {
+      "rs_id": "RS-weather-2026-12-29",
+      "type": "weather",
+      "domain": "weather_signal",
+      "evidence_level": "R2-T",
+      "forecast_date": "2026-12-29",
+      "condition": "cold_snap",
+      "temperature_range": [
+        12.4,
+        20.5
+      ],
+      "visual_opportunity": "Trở lạnh — sảnh ấm, đèn vàng",
+      "matching_scenario_keys": [
+        "venho_lobby_cozy"
+      ],
+      "expires_at": "2026-12-25T03:10:37.724754",
       "fact_key": null
     }
   ]
