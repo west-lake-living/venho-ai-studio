@@ -4,19 +4,19 @@ type: trend
 domain: weather_signal
 evidence_level: R2-T
 status: draft
-collected_at: '2026-12-24'
+collected_at: '2026-12-25'
 source_uri: https://api.open-meteo.com/v1/forecast
 confidence: 0.6
-expires_at: '2026-12-26'
+expires_at: '2026-12-27'
 promoted_fact_keys: []
 related_briefs: []
 verified_by_human: false
 tags:
 - weather
-- cold_snap
+- morning_mist
 ---
 
-# 2026-12-29 — cold_snap
+# 2026-12-29 — morning_mist
 
-- Trở lạnh — sảnh ấm, đèn vàng
-- Scenario: venho_lobby_cozy
+- Sương sớm trên mặt hồ — cửa sổ phòng view hồ lúc bình minh
+- Scenario: venho_lake_view_room_sunrise, venho_rooftop_sunrise
