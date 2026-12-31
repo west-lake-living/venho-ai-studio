@@ -13,10 +13,10 @@ related_briefs: []
 verified_by_human: false
 tags:
 - weather
-- cold_snap
+- rain
 ---
 
-# 2027-01-06 — cold_snap
+# 2027-01-06 — rain
 
-- Trở lạnh — sảnh ấm, đèn vàng
+- Mưa ngoài cửa kính — không gian ấm trong sảnh
 - Scenario: venho_lobby_cozy
